@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
@@ -37,7 +38,7 @@ func ResourceIntegrationOIDC() *schema.Resource {
 				Computed:    true,
 			},
 			"audience": {
-				Description: "The Formal audience value that tokens may present: `oidc.formal.ai/{id}`. Providers that cannot set a custom audience (e.g. Spacelift) can instead send `X-Formal-OIDC-Integration-Id` with this resource's `id`.",
+				Description: "The Formal audience value that tokens may present: `oidc.formal.ai/{id}`. Providers that cannot set a custom audience (e.g. Spacelift) can instead send `X-Formal-OIDC-Integration-Id` with this resource's `id` and set `provider_audience`.",
 				Type:        schema.TypeString,
 				Computed:    true,
 			},
@@ -65,7 +66,7 @@ func ResourceIntegrationOIDC() *schema.Resource {
 				Required:    true,
 			},
 			"claim_condition": {
-				Description: "CEL expression evaluated against verified token claims. Must return a boolean. Defaults to `true`. When selecting the integration with `X-Formal-OIDC-Integration-Id`, this condition must validate the provider-native audience and identity claims.",
+				Description: "CEL expression evaluated against verified token claims. Must return a boolean. Defaults to `true`. When selecting the integration with `X-Formal-OIDC-Integration-Id`, this condition must validate the provider's identity claims (e.g. the Modal workspace or Spacelift stack), since provider audiences can be shared across that provider's customers; it must also validate the audience when `provider_audience` is unset.",
 				Type:        schema.TypeString,
 				Optional:    true,
 				Default:     "true",
@@ -74,6 +75,12 @@ func ResourceIntegrationOIDC() *schema.Resource {
 				Description: "Optional CEL expression over verified token claims that must evaluate to a string email. When set, federation mint resolves a Formal human by case-insensitive email. Leave unset for machine-only trusts. Examples: `claims.owner_email` (Cursor); `claims.sub.split('/').last()` (AWSReservedSSO session name when the session name is an email).",
 				Type:        schema.TypeString,
 				Optional:    true,
+			},
+			"provider_audience": {
+				Description:  "Audience that the provider's tokens carry when they select this integration with the `X-Formal-OIDC-Integration-Id` header, for providers that cannot set the audience to `audience` (e.g. `oidc.modal.com`, or `<account>.app.spacelift.io` for Spacelift). When set, Formal rejects header-selected tokens whose `aud` does not match. Must not start with `oidc.formal.ai/`. When unset, Formal does not check the audience of header-selected tokens; a future release will require it for header selection. Removing it from the configuration clears it.",
+				Type:         schema.TypeString,
+				Optional:     true,
+				ValidateFunc: validateOIDCProviderAudience,
 			},
 			"status": {
 				Description: "Integration status. Accepted values are `active` and `draft`. Draft disables authentication.",
@@ -158,6 +165,21 @@ func validateOIDCJWKSURI(v any, key string) (warns []string, errs []error) {
 	return warns, errs
 }
 
+func validateOIDCProviderAudience(v any, key string) (warns []string, errs []error) {
+	raw, ok := v.(string)
+	switch {
+	case !ok || raw == "":
+		errs = append(errs, fmt.Errorf("%q must be a non-empty string", key))
+	case len(raw) > 512:
+		errs = append(errs, fmt.Errorf("%q must be at most 512 characters", key))
+	case strings.IndexFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
+		errs = append(errs, fmt.Errorf("%q must not contain whitespace or control characters", key))
+	case strings.HasPrefix(raw, oidcAudiencePrefix):
+		errs = append(errs, fmt.Errorf("%q must not be a Formal audience (%s...)", key, oidcAudiencePrefix))
+	}
+	return warns, errs
+}
+
 func oidcAudience(id string) string {
 	return oidcAudiencePrefix + id
 }
@@ -179,6 +201,10 @@ func resourceIntegrationOIDCCreate(ctx context.Context, d *schema.ResourceData, 
 	if v, ok := d.GetOk("end_user_email_expression"); ok {
 		expr := v.(string)
 		req.EndUserEmailExpression = &expr
+	}
+	if v, ok := d.GetOk("provider_audience"); ok {
+		providerAudience := v.(string)
+		req.ProviderAudience = &providerAudience
 	}
 
 	res, err := c.Grpc.Sdk.IntegrationOIDCServiceClient.CreateIntegrationOIDC(ctx, req)
@@ -226,6 +252,11 @@ func resourceIntegrationOIDCUpdate(ctx context.Context, d *schema.ResourceData, 
 		expr := v.(string)
 		integration.EndUserEmailExpression = &expr
 	}
+	// The API keeps the stored provider audience when the field is omitted and clears it on an empty string.
+	if d.HasChange("provider_audience") {
+		providerAudience := d.Get("provider_audience").(string)
+		integration.ProviderAudience = &providerAudience
+	}
 
 	_, err := c.Grpc.Sdk.IntegrationOIDCServiceClient.UpdateIntegrationOIDC(ctx, &corev1.UpdateIntegrationOIDCRequest{
 		Integration: integration,
@@ -266,6 +297,7 @@ func flattenIntegrationOIDC(d *schema.ResourceData, integration *corev1.Integrat
 	} else {
 		d.Set("end_user_email_expression", nil)
 	}
+	d.Set("provider_audience", integration.GetProviderAudience())
 	if integration.CreatedAt != nil {
 		d.Set("created_at", integration.CreatedAt.AsTime().UTC().Format(time.RFC3339))
 	}

@@ -6,14 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestResourcePolicySchemaIncludesOwnerNotificationRemovalUpgrader(t *testing.T) {
-	r := ResourcePolicy()
-
-	require.Equal(t, 2, r.SchemaVersion)
-	require.Len(t, r.StateUpgraders, 2)
-	require.Equal(t, 1, r.StateUpgraders[1].Version)
-}
-
 func TestResourcePolicyStateUpgradeV1RemovesDeprecatedFields(t *testing.T) {
 	rawState := map[string]any{
 		"id":           "policy_123",

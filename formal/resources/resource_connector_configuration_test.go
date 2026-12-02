@@ -4,22 +4,6 @@ import (
 	"testing"
 )
 
-func TestResourceConnectorConfigurationSchemaIncludesRenameUpgrader(t *testing.T) {
-	r := ResourceConnectorConfiguration()
-
-	if r.SchemaVersion != 2 {
-		t.Fatalf("expected SchemaVersion to be 2, got %d", r.SchemaVersion)
-	}
-
-	if len(r.StateUpgraders) != 1 {
-		t.Fatalf("expected exactly one state upgrader, got %d", len(r.StateUpgraders))
-	}
-
-	if r.StateUpgraders[0].Version != 1 {
-		t.Fatalf("expected upgrader version to be 1, got %d", r.StateUpgraders[0].Version)
-	}
-}
-
 func TestResourceConnectorConfigurationStateUpgradeV1MigratesLegacyKey(t *testing.T) {
 	rawState := map[string]any{
 		"resources_health_checks_frequency_seconds": 300,

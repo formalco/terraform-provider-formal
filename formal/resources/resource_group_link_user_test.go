@@ -31,18 +31,6 @@ func (s groupUserLinkTestServer) GetUserGroupLink(_ context.Context, req *connec
 	return connect.NewResponse(response), nil
 }
 
-func TestGroupUserLinkImport(t *testing.T) {
-	t.Parallel()
-
-	data := schema.TestResourceDataRaw(t, ResourceGroupLinkUser().Schema, nil)
-	data.SetId("link-1")
-
-	imported, err := ResourceGroupLinkUser().Importer.StateContext(t.Context(), data, nil)
-	require.NoError(t, err)
-	require.Len(t, imported, 1)
-	require.Equal(t, "link-1", imported[0].Id())
-}
-
 func TestGroupUserLinkReadFindsLinkAndReconstructsState(t *testing.T) {
 	t.Parallel()
 

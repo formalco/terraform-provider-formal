@@ -1,0 +1,9 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "clients",
+    srcs = ["clients.go"],
+    importpath = "github.com/formalco/monorepo/terraform-provider-formal/formal/clients",
+    visibility = ["//visibility:public"],
+    deps = ["//terraform-provider-formal/formal/api"],
+)

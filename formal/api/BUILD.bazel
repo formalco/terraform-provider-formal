@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "api",
+    srcs = ["client.go"],
+    importpath = "github.com/formalco/monorepo/terraform-provider-formal/formal/api",
+    visibility = ["//visibility:public"],
+    deps = ["//sdk/go"],
+)
+
+go_test(
+    name = "api_test",
+    srcs = ["client_test.go"],
+    embed = [":api"],
+    deps = [
+        "//sdk/go",
+        "//sdk/go/core/v1:core",
+        "@com_github_stretchr_testify//require",
+    ],
+)

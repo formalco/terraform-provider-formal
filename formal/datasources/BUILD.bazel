@@ -1,0 +1,40 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "datasources",
+    srcs = [
+        "data_source_connector.go",
+        "data_source_group.go",
+        "data_source_groups.go",
+        "data_source_resource.go",
+        "data_source_space.go",
+        "data_source_user.go",
+        "data_source_users.go",
+    ],
+    importpath = "github.com/formalco/monorepo/terraform-provider-formal/formal/datasources",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//sdk/go/core/v1:core",
+        "//terraform-provider-formal/formal/clients",
+        "@com_connectrpc_connect//:connect",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//diag",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//helper/schema",
+        "@com_github_samber_lo//:lo",
+        "@org_golang_google_protobuf//types/known/anypb",
+        "@org_golang_google_protobuf//types/known/wrapperspb",
+    ],
+)
+
+go_test(
+    name = "datasources_test",
+    srcs = [
+        "data_source_groups_test.go",
+        "data_source_users_test.go",
+    ],
+    embed = [":datasources"],
+    deps = [
+        "//sdk/go/core/v1:core",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//helper/schema",
+        "@com_github_stretchr_testify//require",
+    ],
+)

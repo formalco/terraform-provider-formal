@@ -1,0 +1,45 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "formal",
+    srcs = [
+        "provider.go",
+        "provider_auth.go",
+        "provider_auth_oidc.go",
+        "provider_auth_oidc_aws.go",
+        "provider_auth_oidc_azure.go",
+        "provider_auth_oidc_env.go",
+        "provider_auth_oidc_gcp.go",
+    ],
+    importpath = "github.com/formalco/monorepo/terraform-provider-formal/formal",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//sdk/go",
+        "//sdk/go/oidc",
+        "//sdk/go/oidc/aws",
+        "//sdk/go/oidc/azure",
+        "//sdk/go/oidc/gcp",
+        "//terraform-provider-formal/formal/api",
+        "//terraform-provider-formal/formal/clients",
+        "//terraform-provider-formal/formal/datasources",
+        "//terraform-provider-formal/formal/resources",
+        "@com_github_aws_aws_sdk_go_v2_config//:config",
+        "@com_github_aws_aws_sdk_go_v2_service_sts//:sts",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//diag",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//helper/schema",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//helper/validation",
+        "@com_github_samber_lo//:lo",
+        "@com_github_samber_mo//:mo",
+    ],
+)
+
+go_test(
+    name = "formal_test",
+    srcs = ["provider_test.go"],
+    embed = [":formal"],
+    deps = [
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//helper/schema",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//terraform",
+        "@com_github_stretchr_testify//require",
+    ],
+)

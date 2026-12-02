@@ -1,0 +1,18 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "terraform-provider-formal_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/formalco/monorepo/terraform-provider-formal",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//terraform-provider-formal/formal",
+        "@com_github_hashicorp_terraform_plugin_sdk_v2//plugin",
+    ],
+)
+
+go_binary(
+    name = "terraform-provider-formal",
+    embed = [":terraform-provider-formal_lib"],
+    visibility = ["//visibility:public"],
+)

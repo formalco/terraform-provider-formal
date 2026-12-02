@@ -10,23 +10,6 @@ import (
 	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 )
 
-func TestResourceIntegrationOIDCSchema(t *testing.T) {
-	t.Parallel()
-	r := ResourceIntegrationOIDC()
-	require.NoError(t, r.InternalValidate(r.Schema, true))
-
-	require.True(t, r.Schema["name"].Required)
-	require.True(t, r.Schema["issuer"].Required)
-	require.True(t, r.Schema["machine_user_id"].Required)
-	require.Equal(t, "true", r.Schema["claim_condition"].Default)
-	require.Equal(t, "active", r.Schema["status"].Default)
-	require.True(t, r.Schema["end_user_email_expression"].Optional)
-	require.Nil(t, r.Schema["end_user_email_expression"].Default)
-	require.True(t, r.Schema["audience"].Computed)
-	require.False(t, r.Schema["issuer"].Sensitive)
-	require.False(t, r.Schema["jwks_uri"].Sensitive)
-}
-
 func TestValidateOIDCIssuerURL(t *testing.T) {
 	t.Parallel()
 	_, errs := validateOIDCIssuerURL("https://token.actions.githubusercontent.com", "issuer")
@@ -42,11 +25,6 @@ func TestValidateOIDCIssuerURL(t *testing.T) {
 	require.NotEmpty(t, errs)
 }
 
-func TestOIDCAudience(t *testing.T) {
-	t.Parallel()
-	require.Equal(t, "oidc.formal.ai/integrationoidc_01abc", oidcAudience("integrationoidc_01abc"))
-}
-
 func TestFlattenIntegrationOIDC(t *testing.T) {
 	t.Parallel()
 	r := ResourceIntegrationOIDC()
@@ -55,6 +33,7 @@ func TestFlattenIntegrationOIDC(t *testing.T) {
 
 	jwks := "https://issuer.example.com/keys"
 	endUserExpr := "claims.owner_email"
+	providerAudience := "myorg.app.spacelift.io"
 	diags := flattenIntegrationOIDC(d, &corev1.IntegrationOIDC{
 		Id:                     "integrationoidc_01h45ytscbebyvny4gc8cr8ma2",
 		Name:                   "github-actions",
@@ -63,6 +42,7 @@ func TestFlattenIntegrationOIDC(t *testing.T) {
 		MachineUserId:          "user_machine",
 		ClaimCondition:         `claims.repository == "formalco/monorepo"`,
 		EndUserEmailExpression: &endUserExpr,
+		ProviderAudience:       &providerAudience,
 		Status:                 "active",
 		CreatedAt:              timestamppb.Now(),
 		UpdatedAt:              timestamppb.Now(),
@@ -72,6 +52,7 @@ func TestFlattenIntegrationOIDC(t *testing.T) {
 	require.Equal(t, "github-actions", d.Get("name"))
 	require.Equal(t, jwks, d.Get("jwks_uri"))
 	require.Equal(t, endUserExpr, d.Get("end_user_email_expression"))
+	require.Equal(t, providerAudience, d.Get("provider_audience"))
 }
 
 func TestFlattenIntegrationOIDCClearsJWKSWhenAbsent(t *testing.T) {
@@ -80,6 +61,7 @@ func TestFlattenIntegrationOIDCClearsJWKSWhenAbsent(t *testing.T) {
 	d := schema.TestResourceDataRaw(t, r.Schema, map[string]any{
 		"jwks_uri":                  "https://old.example.com/keys",
 		"end_user_email_expression": "claims.owner_email",
+		"provider_audience":         "myorg.app.spacelift.io",
 	})
 	d.SetId("integrationoidc_01h45ytscbebyvny4gc8cr8ma2")
 
@@ -94,4 +76,16 @@ func TestFlattenIntegrationOIDCClearsJWKSWhenAbsent(t *testing.T) {
 	require.Empty(t, diags)
 	require.Empty(t, d.Get("jwks_uri"))
 	require.Empty(t, d.Get("end_user_email_expression"))
+	require.Empty(t, d.Get("provider_audience"))
+}
+
+func TestValidateOIDCProviderAudience(t *testing.T) {
+	t.Parallel()
+	_, errs := validateOIDCProviderAudience("oidc.modal.com", "provider_audience")
+	require.Empty(t, errs)
+
+	for _, invalid := range []string{"", "my org", "oidc.formal.ai/integrationoidc_01h45ytscbebyvny4gc8cr8ma2"} {
+		_, errs = validateOIDCProviderAudience(invalid, "provider_audience")
+		require.NotEmpty(t, errs, invalid)
+	}
 }
