@@ -42,7 +42,7 @@ Optional:
 
 - `encrypt` (Boolean, Deprecated) Whether to encrypt request payloads.
 - `max_payload_size` (Number, Deprecated) Maximum size of request payloads to log.
-- `policy_eval_input_retention` (String) Duration to retain policy evaluation inputs for requests. Valid values: 1d, 2d, 3d, 7d, 14d, 21d, 30d.
+- `policy_eval_input_retention` (String) Duration to retain policy evaluation inputs for requests. A whole number of days from 0d (disabled) to 30d, e.g. 7d.
 - `sql` (Block Set, Max: 1, Deprecated) SQL logging configuration for requests. (see [below for nested schema](#nestedblock--request--sql))
 
 <a id="nestedblock--request--sql"></a>
@@ -62,7 +62,7 @@ Optional:
 
 - `encrypt` (Boolean, Deprecated) Whether to encrypt response payloads.
 - `max_payload_size` (Number, Deprecated) Maximum size of response payloads to log.
-- `policy_eval_input_retention` (String) Duration to retain policy evaluation inputs for responses. Valid values: 1d, 2d, 3d, 7d, 14d, 21d, 30d.
+- `policy_eval_input_retention` (String) Duration to retain policy evaluation inputs for responses. A whole number of days from 0d (disabled) to 30d, e.g. 7d.
 
 
 <a id="nestedblock--scope"></a>
@@ -84,7 +84,7 @@ Optional:
 
 Optional:
 
-- `policy_eval_input_retention` (String) Duration to retain policy evaluation inputs for sessions. Valid values: 1d, 2d, 3d, 7d, 14d, 21d, 30d.
+- `policy_eval_input_retention` (String) Duration to retain policy evaluation inputs for sessions. A whole number of days from 0d (disabled) to 30d, e.g. 7d.
 
 
 <a id="nestedblock--stream"></a>

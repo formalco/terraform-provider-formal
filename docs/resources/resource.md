@@ -26,6 +26,8 @@ Registering a Resource with Formal.
 
 - `aliases` (Set of String) Aliases to apply to the Resource.
 - `environment` (String, Deprecated) Environment for the Resource, options: DEV, TEST, QA, UAT, EI, PRE, STG, NON_PROD, PROD, CORP.
+- `forward_client_ip_headers` (Boolean) Whether the Connector sends the client's IP address to the Resource in the X-Forwarded-For and X-Real-IP headers.
+- `forward_username_header` (Boolean) Whether the Connector sends the user's identity to the Resource: their username, usually their email address, in the X-Formal-User-Username header, and the email of the end user a machine user acts for in the X-Formal-End-User-Identity header.
 - `native_users_v3_enabled` (Boolean) Whether the Resource uses Native Users V3. When omitted, new Resources enable V3 while existing Resources preserve their current mode. Only one Native User version can be enabled at a time.
 - `space_id` (String) The ID of the Space to create the Resource in.
 - `tags` (Map of String) Tags to apply to the Resource.

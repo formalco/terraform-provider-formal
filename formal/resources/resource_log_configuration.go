@@ -3,7 +3,9 @@ package resource
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,7 +140,7 @@ func ResourceLogConfiguration() *schema.Resource {
 							},
 						},
 						"policy_eval_input_retention": {
-							Description: "Duration to retain policy evaluation inputs for requests. Valid values: 1d, 2d, 3d, 7d, 14d, 21d, 30d.",
+							Description: "Duration to retain policy evaluation inputs for requests. A whole number of days from 0d (disabled) to 30d, e.g. 7d.",
 							Type:        schema.TypeString,
 							Optional:    true,
 						},
@@ -167,7 +169,7 @@ func ResourceLogConfiguration() *schema.Resource {
 							Deprecated:  logConfigurationPayloadDeprecation,
 						},
 						"policy_eval_input_retention": {
-							Description: "Duration to retain policy evaluation inputs for responses. Valid values: 1d, 2d, 3d, 7d, 14d, 21d, 30d.",
+							Description: "Duration to retain policy evaluation inputs for responses. A whole number of days from 0d (disabled) to 30d, e.g. 7d.",
 							Type:        schema.TypeString,
 							Optional:    true,
 						},
@@ -199,7 +201,7 @@ func ResourceLogConfiguration() *schema.Resource {
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"policy_eval_input_retention": {
-							Description: "Duration to retain policy evaluation inputs for sessions. Valid values: 1d, 2d, 3d, 7d, 14d, 21d, 30d.",
+							Description: "Duration to retain policy evaluation inputs for sessions. A whole number of days from 0d (disabled) to 30d, e.g. 7d.",
 							Type:        schema.TypeString,
 							Optional:    true,
 						},
@@ -223,25 +225,23 @@ func ResourceLogConfiguration() *schema.Resource {
 // parseDuration converts a duration string in format "%dd" (e.g., "1d", "7d", "30d") to a protobuf Duration.
 // Only accepts values: 1d, 2d, 3d, 7d, 14d, 21d, 30d
 // Returns nil if the input string is empty.
+const maxRetentionDays = 30
+
+// Matches the "%dd" form formatDuration writes back to state, so plans don't drift.
+var retentionDaysPattern = regexp.MustCompile(`^(0|[1-9][0-9]?)d$`)
+
 func parseDuration(durationStr string) (*durationpb.Duration, error) {
 	if durationStr == "" {
 		return nil, nil
 	}
 
-	// Valid duration values in days
-	validDurations := map[string]int{
-		"1d":  1,
-		"2d":  2,
-		"3d":  3,
-		"7d":  7,
-		"14d": 14,
-		"21d": 21,
-		"30d": 30,
+	match := retentionDaysPattern.FindStringSubmatch(durationStr)
+	if match == nil {
+		return nil, fmt.Errorf("invalid duration '%s': must be a whole number of days from 0d to 30d", durationStr)
 	}
-
-	days, ok := validDurations[durationStr]
-	if !ok {
-		return nil, fmt.Errorf("invalid duration '%s': must be one of 1d, 2d, 3d, 7d, 14d, 21d, 30d", durationStr)
+	days, err := strconv.Atoi(match[1])
+	if err != nil || days > maxRetentionDays {
+		return nil, fmt.Errorf("invalid duration '%s': must be a whole number of days from 0d to 30d", durationStr)
 	}
 
 	// Convert days to time.Duration (days * 24 hours)

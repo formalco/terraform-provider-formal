@@ -149,6 +149,20 @@ func ResourceResource() *schema.Resource {
 				Type:        schema.TypeString,
 				Computed:    true,
 			},
+			"forward_client_ip_headers": {
+				// This description is used by the documentation generator and the language server.
+				Description: "Whether the Connector sends the client's IP address to the Resource in the X-Forwarded-For and X-Real-IP headers.",
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Default:     true,
+			},
+			"forward_username_header": {
+				// This description is used by the documentation generator and the language server.
+				Description: "Whether the Connector sends the user's identity to the Resource: their username, usually their email address, in the X-Formal-User-Username header, and the email of the end user a machine user acts for in the X-Formal-End-User-Identity header.",
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Default:     true,
+			},
 			"native_users_v3_enabled": {
 				Description: "Whether the Resource uses Native Users V3. When omitted, new Resources enable V3 while existing Resources preserve their current mode. Only one Native User version can be enabled at a time.",
 				Type:        schema.TypeBool,
@@ -190,6 +204,8 @@ func resourceDatastoreCreate(ctx context.Context, d *schema.ResourceData, meta a
 	technology := d.Get("technology").(string)
 	environment := d.Get("environment").(string)
 	terminationProtection := d.Get("termination_protection").(bool)
+	forwardClientIPHeaders := d.Get("forward_client_ip_headers").(bool)
+	forwardUsernameHeader := d.Get("forward_username_header").(bool)
 	spaceId := d.Get("space_id").(string)
 	tags := d.Get("tags").(map[string]any)
 	aliases, err := getAliasesFromResourceData(d)
@@ -198,14 +214,16 @@ func resourceDatastoreCreate(ctx context.Context, d *schema.ResourceData, meta a
 	}
 
 	msg := &corev1.CreateResourceRequest{
-		Name:                  name,
-		Hostname:              hostname,
-		Port:                  int32(port),
-		Technology:            technology,
-		Environment:           environment,
-		TerminationProtection: terminationProtection,
-		Tags:                  make([]*corev1.ResourceTag, 0, len(tags)),
-		Aliases:               aliases,
+		Name:                   name,
+		Hostname:               hostname,
+		Port:                   int32(port),
+		Technology:             technology,
+		Environment:            environment,
+		TerminationProtection:  terminationProtection,
+		ForwardClientIpHeaders: &forwardClientIPHeaders,
+		ForwardUsernameHeader:  &forwardUsernameHeader,
+		Tags:                   make([]*corev1.ResourceTag, 0, len(tags)),
+		Aliases:                aliases,
 	}
 
 	for key, value := range tags {
@@ -296,6 +314,8 @@ func resourceDatastoreRead(ctx context.Context, d *schema.ResourceData, meta any
 	d.Set("technology_provider", res.Resource.Provider)
 	d.Set("environment", res.Resource.Environment)
 	d.Set("termination_protection", res.Resource.TerminationProtection)
+	d.Set("forward_client_ip_headers", lo.FromPtrOr(res.Resource.ForwardClientIpHeaders, true))
+	d.Set("forward_username_header", lo.FromPtrOr(res.Resource.ForwardUsernameHeader, true))
 	if res.Resource.Space != nil {
 		d.Set("space_id", res.Resource.Space.Id)
 	}
@@ -316,7 +336,7 @@ func resourceDatastoreRead(ctx context.Context, d *schema.ResourceData, meta any
 	return diags
 }
 
-var resourceFieldsThatCanChange = []string{"name", "hostname", "port", "termination_protection", "space_id", "tags", "aliases", "native_users_v3_enabled"}
+var resourceFieldsThatCanChange = []string{"name", "hostname", "port", "termination_protection", "forward_client_ip_headers", "forward_username_header", "space_id", "tags", "aliases", "native_users_v3_enabled"}
 
 func resourceDatastoreUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	c := meta.(*clients.Clients)
@@ -337,6 +357,16 @@ func resourceDatastoreUpdate(ctx context.Context, d *schema.ResourceData, meta a
 	if d.HasChange("termination_protection") {
 		terminationProtection := d.Get("termination_protection").(bool)
 		req.TerminationProtection = &terminationProtection
+	}
+
+	if d.HasChange("forward_client_ip_headers") {
+		forwardClientIPHeaders := d.Get("forward_client_ip_headers").(bool)
+		req.ForwardClientIpHeaders = &forwardClientIPHeaders
+	}
+
+	if d.HasChange("forward_username_header") {
+		forwardUsernameHeader := d.Get("forward_username_header").(bool)
+		req.ForwardUsernameHeader = &forwardUsernameHeader
 	}
 
 	if d.HasChange("space_id") {

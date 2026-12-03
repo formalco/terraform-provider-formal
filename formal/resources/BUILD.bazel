@@ -99,6 +99,7 @@ go_test(
         "resource_form_test.go",
         "resource_group_link_user_test.go",
         "resource_integration_oidc_test.go",
+        "resource_log_configuration_test.go",
         "resource_log_schema_test.go",
         "resource_oauth_client_test.go",
         "resource_org_theme_test.go",
