@@ -98,6 +98,7 @@ go_test(
         "resource_dashboard_test.go",
         "resource_form_test.go",
         "resource_group_link_user_test.go",
+        "resource_integration_log_test.go",
         "resource_integration_oidc_test.go",
         "resource_log_configuration_test.go",
         "resource_log_schema_test.go",

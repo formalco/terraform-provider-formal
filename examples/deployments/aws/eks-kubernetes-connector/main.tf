@@ -155,7 +155,7 @@ resource "kubernetes_service_account" "connector" {
 }
 
 # Permissions the Connector needs to fetch the EKS cluster kubeconfig.
-# https://docs.formal.ai/docs/guides/core-concepts/resources/kubernetes#aws-iam-permissions
+# https://www.formal.ai/docs/guides/core-concepts/resources/kubernetes#aws-iam-permissions
 resource "aws_iam_role_policy" "eks_describe" {
   name = "formal-connector-eks-describe"
   role = aws_iam_role.connector.id
