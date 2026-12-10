@@ -229,6 +229,29 @@ func TestBuildNativeUserV3CredentialsCoversEveryVariant(t *testing.T) {
 				require.NotNil(t, credentials.GetPassthrough())
 			},
 		},
+		{
+			variant: "http",
+			block: map[string]any{
+				"field": []any{
+					map[string]any{"header": []any{map[string]any{"key": "X-Api-Key", "value": literalSecret("hdr")}}},
+					map[string]any{"query_param": []any{map[string]any{"key": "api_key", "value": environmentSecret("API_KEY")}}},
+					map[string]any{"json_path": []any{map[string]any{"key": "$.auth.client_secret", "value": literalSecret("json")}}},
+					map[string]any{"form_field": []any{map[string]any{"key": "client_secret", "value": environmentSecret("CLIENT_SECRET")}}},
+				},
+			},
+			assert: func(t *testing.T, credentials *corev1.NativeUserV3Credentials) {
+				fields := credentials.GetHttp().GetFields()
+				require.Len(t, fields, 4)
+				require.Equal(t, "X-Api-Key", fields[0].GetHeader().GetKey())
+				require.Equal(t, "hdr", fields[0].GetHeader().GetValue().GetLiteral())
+				require.Equal(t, "api_key", fields[1].GetQueryParam().GetKey())
+				require.Equal(t, "API_KEY", fields[1].GetQueryParam().GetValue().GetEnvironmentVariable())
+				require.Equal(t, "$.auth.client_secret", fields[2].GetJsonPath().GetKey())
+				require.Equal(t, "json", fields[2].GetJsonPath().GetValue().GetLiteral())
+				require.Equal(t, "client_secret", fields[3].GetFormField().GetKey())
+				require.Equal(t, "CLIENT_SECRET", fields[3].GetFormField().GetValue().GetEnvironmentVariable())
+			},
+		},
 	}
 
 	require.Len(t, tests, len(nativeUserV3CredentialBlocks), "every credential variant must be covered")
@@ -711,4 +734,93 @@ func TestDescribeNativeUserV3CredentialsMapsHookOutputTypeBack(t *testing.T) {
 func TestDescribeNativeUserV3CredentialsRejectsUnsetOneof(t *testing.T) {
 	_, _, err := describeNativeUserV3Credentials(noPriorSecret, &corev1.NativeUserV3Credentials{})
 	require.ErrorContains(t, err, "does not support")
+}
+
+func TestExpandHTTPFieldsRequiresExactlyOneTarget(t *testing.T) {
+	_, err := buildNativeUserV3Credentials("http", map[string]any{
+		"field": []any{nil},
+	})
+	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path or form_field")
+
+	_, err = buildNativeUserV3Credentials("http", map[string]any{
+		"field": []any{map[string]any{}},
+	})
+	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path or form_field")
+
+	_, err = buildNativeUserV3Credentials("http", map[string]any{
+		"field": []any{map[string]any{
+			"header":     []any{map[string]any{"key": "X-Api-Key", "value": literalSecret("a")}},
+			"form_field": []any{map[string]any{"key": "client_secret", "value": literalSecret("b")}},
+		}},
+	})
+	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path or form_field")
+}
+
+func TestFlattenHTTPFieldsPreservesRedactedLiteralAndHasNoDrift(t *testing.T) {
+	resource := ResourceNativeUserV3()
+	config := map[string]any{
+		"resource_id": "resource_1",
+		"label":       "oauth-client",
+		"http": []any{map[string]any{
+			"field": []any{
+				map[string]any{"form_field": []any{map[string]any{
+					"key":   "client_secret",
+					"value": []any{map[string]any{"literal": "s3cret"}},
+				}}},
+				map[string]any{"json_path": []any{map[string]any{
+					"key":   "$.auth.client_secret",
+					"value": []any{map[string]any{"environment_variable": "OAUTH_CLIENT_SECRET"}},
+				}}},
+			},
+		}},
+	}
+
+	d := schema.TestResourceDataRaw(t, nativeUserV3Schema(), config)
+	d.SetId("native_user_1")
+	credentials, err := buildNativeUserV3Credentials("http", d.Get("http").([]any)[0].(map[string]any))
+	require.NoError(t, err)
+
+	// Simulate API redacting the literal value on read.
+	redacted := proto.CloneOf(credentials)
+	redacted.GetHttp().GetFields()[0].GetFormField().Value = &corev1.SecretValue{
+		Source: &corev1.SecretValue_Literal{Literal: nativeUserV3RedactedSecret},
+	}
+
+	require.NoError(t, flattenNativeUserV3Credentials(d, redacted))
+	require.Equal(t, "s3cret", d.Get("http.0.field.0.form_field.0.value.0.literal"))
+
+	diff, err := resource.SimpleDiff(t.Context(), d.State(), terraform.NewResourceConfigRaw(config), nil)
+	require.NoError(t, err)
+	require.Empty(t, lo.PickBy(diff.Attributes, func(key string, _ *terraform.ResourceAttrDiff) bool {
+		return strings.HasPrefix(key, "http.")
+	}))
+}
+
+func TestRestoreWriteOnlySecretsHandlesHTTPFields(t *testing.T) {
+	block := map[string]any{
+		"field": []any{
+			map[string]any{
+				"form_field": []any{map[string]any{
+					"key":   "client_secret",
+					"value": writeOnlySecret("", 2),
+				}},
+			},
+		},
+	}
+
+	basePath := cty.GetAttrPath("http").IndexInt(0).
+		GetAttr("field").IndexInt(0).
+		GetAttr("form_field").IndexInt(0).
+		GetAttr("value").IndexInt(0)
+	read := fakeRawConfig(t,
+		rawConfigEntry{basePath.GetAttr("literal_wo"), cty.StringVal("wo-secret")},
+		rawConfigEntry{basePath.GetAttr("literal_wo_version"), cty.NumberIntVal(2)},
+	)
+
+	restored, err := restoreWriteOnlySecrets(read, "http", block)
+	require.NoError(t, err)
+
+	credentials, err := buildNativeUserV3Credentials("http", restored)
+	require.NoError(t, err)
+	require.Equal(t, "wo-secret", credentials.GetHttp().GetFields()[0].GetFormField().GetValue().GetLiteral())
 }

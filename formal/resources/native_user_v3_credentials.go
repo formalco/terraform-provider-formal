@@ -16,8 +16,56 @@ import (
 
 type rawConfigReader func(path cty.Path) (cty.Value, diag.Diagnostics)
 
+var httpCredentialFieldTargets = []string{
+	"header",
+	"query_param",
+	"json_path",
+	"form_field",
+}
+
 func restoreWriteOnlySecrets(read rawConfigReader, variant string, block map[string]any) (map[string]any, error) {
 	restored := maps.Clone(block)
+	if variant == "http" {
+		rawFields, ok := block["field"].([]any)
+		if !ok || len(rawFields) == 0 {
+			return restored, nil
+		}
+		restoredFields := make([]any, len(rawFields))
+		for i, rawField := range rawFields {
+			fieldMap, ok := rawField.(map[string]any)
+			if !ok {
+				restoredFields[i] = rawField
+				continue
+			}
+			fieldCopy := maps.Clone(fieldMap)
+			for _, target := range httpCredentialFieldTargets {
+				targetBlock, ok := singleBlock(fieldCopy[target])
+				if !ok {
+					continue
+				}
+				secret, ok := singleBlock(targetBlock["value"])
+				if !ok {
+					continue
+				}
+				secretPath := cty.GetAttrPath(variant).IndexInt(0).
+					GetAttr("field").IndexInt(i).
+					GetAttr(target).IndexInt(0).
+					GetAttr("value").IndexInt(0)
+				restoredSecret, changed, err := restoreWriteOnlySecretAt(read, fmt.Sprintf("%s.field.%d.%s.value", variant, i, target), secretPath, secret)
+				if err != nil {
+					return nil, err
+				}
+				if changed {
+					targetCopy := maps.Clone(targetBlock)
+					targetCopy["value"] = []any{restoredSecret}
+					fieldCopy[target] = []any{targetCopy}
+				}
+			}
+			restoredFields[i] = fieldCopy
+		}
+		restored["field"] = restoredFields
+		return restored, nil
+	}
 	for field, value := range block {
 		secret, ok := singleBlock(value)
 		if !ok {
@@ -27,36 +75,45 @@ func restoreWriteOnlySecrets(read rawConfigReader, variant string, block map[str
 			continue
 		}
 		secretPath := cty.GetAttrPath(variant).IndexInt(0).GetAttr(field).IndexInt(0)
-
-		literal, rawDiags := read(secretPath.GetAttr("literal_wo"))
-		if rawDiags.HasError() {
-			return nil, fmt.Errorf("%s.%s: failed to get literal_wo: %v", variant, field, rawDiags)
+		restoredSecret, changed, err := restoreWriteOnlySecretAt(read, fmt.Sprintf("%s.%s", variant, field), secretPath, secret)
+		if err != nil {
+			return nil, err
 		}
-		version, rawDiags := read(secretPath.GetAttr("literal_wo_version"))
-		if rawDiags.HasError() {
-			return nil, fmt.Errorf("%s.%s: failed to get literal_wo_version: %v", variant, field, rawDiags)
+		if changed {
+			restored[field] = []any{restoredSecret}
 		}
-
-		if literal.IsNull() {
-			if !version.IsNull() {
-				return nil, fmt.Errorf("%s.%s: literal_wo_version requires literal_wo", variant, field)
-			}
-			continue
-		}
-		if !literal.IsKnown() || literal.Type() != cty.String {
-			return nil, fmt.Errorf("%s.%s: literal_wo must be a known string", variant, field)
-		}
-		if version.IsNull() {
-			return nil, fmt.Errorf("%s.%s: literal_wo requires literal_wo_version", variant, field)
-		}
-
-		// d.Get returns maps the SDK memoizes by reference, so the secret goes
-		// into a copy rather than into the SDK's read cache.
-		restoredSecret := maps.Clone(secret)
-		restoredSecret["literal_wo"] = literal.AsString()
-		restored[field] = []any{restoredSecret}
 	}
 	return restored, nil
+}
+
+func restoreWriteOnlySecretAt(read rawConfigReader, pathLabel string, secretPath cty.Path, secret map[string]any) (map[string]any, bool, error) {
+	literal, rawDiags := read(secretPath.GetAttr("literal_wo"))
+	if rawDiags.HasError() {
+		return nil, false, fmt.Errorf("%s: failed to get literal_wo: %v", pathLabel, rawDiags)
+	}
+	version, rawDiags := read(secretPath.GetAttr("literal_wo_version"))
+	if rawDiags.HasError() {
+		return nil, false, fmt.Errorf("%s: failed to get literal_wo_version: %v", pathLabel, rawDiags)
+	}
+
+	if literal.IsNull() {
+		if !version.IsNull() {
+			return nil, false, fmt.Errorf("%s: literal_wo_version requires literal_wo", pathLabel)
+		}
+		return nil, false, nil
+	}
+	if !literal.IsKnown() || literal.Type() != cty.String {
+		return nil, false, fmt.Errorf("%s: literal_wo must be a known string", pathLabel)
+	}
+	if version.IsNull() {
+		return nil, false, fmt.Errorf("%s: literal_wo requires literal_wo_version", pathLabel)
+	}
+
+	// d.Get returns maps the SDK memoizes by reference, so the secret goes
+	// into a copy rather than into the SDK's read cache.
+	restoredSecret := maps.Clone(secret)
+	restoredSecret["literal_wo"] = literal.AsString()
+	return restoredSecret, true, nil
 }
 
 func buildNativeUserV3Credentials(variant string, block map[string]any) (*corev1.NativeUserV3Credentials, error) {
@@ -233,6 +290,15 @@ func buildNativeUserV3Credentials(variant string, block map[string]any) (*corev1
 		return &corev1.NativeUserV3Credentials{Value: &corev1.NativeUserV3Credentials_Passthrough{
 			Passthrough: &corev1.PassthroughNativeUserV3{},
 		}}, nil
+
+	case "http":
+		fields, err := expandHTTPFields(block)
+		if err != nil {
+			return nil, fmt.Errorf("http: %w", err)
+		}
+		return &corev1.NativeUserV3Credentials{Value: &corev1.NativeUserV3Credentials_Http{
+			Http: &corev1.HTTPNativeUserV3{Fields: fields},
+		}}, nil
 	}
 
 	return nil, fmt.Errorf("unsupported credential block %q", variant)
@@ -390,6 +456,11 @@ func describeNativeUserV3Credentials(priorSecret priorSecretLookup, credentials 
 
 	case *corev1.NativeUserV3Credentials_Passthrough:
 		return "passthrough", map[string]any{}, nil
+
+	case *corev1.NativeUserV3Credentials_Http:
+		return "http", map[string]any{
+			"field": flattenHTTPFields(priorSecret, value.Http.GetFields()),
+		}, nil
 	}
 
 	return "", nil, fmt.Errorf("the API returned credentials this provider version does not support; please upgrade the Formal provider")
@@ -526,6 +597,112 @@ func flattenHookSecrets(secrets map[string]*corev1.SecretManagerReference) []any
 		secret := flattenSecretManagerReference(secrets[name])
 		secret["name"] = name
 		return secret
+	})
+}
+
+func expandHTTPFields(block map[string]any) ([]*corev1.HTTPCredentialFieldV3, error) {
+	rawFields, _ := block["field"].([]any)
+	fields := make([]*corev1.HTTPCredentialFieldV3, 0, len(rawFields))
+	for i, rawField := range rawFields {
+		field, _ := rawField.(map[string]any)
+		header, hasHeader := singleBlock(field["header"])
+		queryParam, hasQueryParam := singleBlock(field["query_param"])
+		jsonPath, hasJSONPath := singleBlock(field["json_path"])
+		formField, hasFormField := singleBlock(field["form_field"])
+
+		if lo.Count([]bool{hasHeader, hasQueryParam, hasJSONPath, hasFormField}, true) != 1 {
+			return nil, fmt.Errorf("field[%d]: set exactly one of header, query_param, json_path or form_field", i)
+		}
+
+		switch {
+		case hasHeader:
+			value, err := expandSecretValue(header, "value")
+			if err != nil {
+				return nil, fmt.Errorf("field[%d].header: %w", i, err)
+			}
+			fields = append(fields, &corev1.HTTPCredentialFieldV3{
+				Target: &corev1.HTTPCredentialFieldV3_Header{
+					Header: &corev1.HTTPHeaderFieldV3{
+						Key:   blockString(header, "key"),
+						Value: value,
+					},
+				},
+			})
+		case hasQueryParam:
+			value, err := expandSecretValue(queryParam, "value")
+			if err != nil {
+				return nil, fmt.Errorf("field[%d].query_param: %w", i, err)
+			}
+			fields = append(fields, &corev1.HTTPCredentialFieldV3{
+				Target: &corev1.HTTPCredentialFieldV3_QueryParam{
+					QueryParam: &corev1.HTTPQueryParamFieldV3{
+						Key:   blockString(queryParam, "key"),
+						Value: value,
+					},
+				},
+			})
+		case hasJSONPath:
+			value, err := expandSecretValue(jsonPath, "value")
+			if err != nil {
+				return nil, fmt.Errorf("field[%d].json_path: %w", i, err)
+			}
+			fields = append(fields, &corev1.HTTPCredentialFieldV3{
+				Target: &corev1.HTTPCredentialFieldV3_JsonPath{
+					JsonPath: &corev1.HTTPJSONPathFieldV3{
+						Key:   blockString(jsonPath, "key"),
+						Value: value,
+					},
+				},
+			})
+		default:
+			value, err := expandSecretValue(formField, "value")
+			if err != nil {
+				return nil, fmt.Errorf("field[%d].form_field: %w", i, err)
+			}
+			fields = append(fields, &corev1.HTTPCredentialFieldV3{
+				Target: &corev1.HTTPCredentialFieldV3_FormField{
+					FormField: &corev1.HTTPFormFieldV3{
+						Key:   blockString(formField, "key"),
+						Value: value,
+					},
+				},
+			})
+		}
+	}
+	return fields, nil
+}
+
+func flattenHTTPFields(priorSecret priorSecretLookup, fields []*corev1.HTTPCredentialFieldV3) []any {
+	return lo.Map(fields, func(field *corev1.HTTPCredentialFieldV3, i int) any {
+		item := map[string]any{
+			"header":      []any{},
+			"query_param": []any{},
+			"json_path":   []any{},
+			"form_field":  []any{},
+		}
+		switch target := field.GetTarget().(type) {
+		case *corev1.HTTPCredentialFieldV3_Header:
+			item["header"] = []any{map[string]any{
+				"key":   target.Header.GetKey(),
+				"value": flattenSecretValue(priorSecret, fmt.Sprintf("http.0.field.%d.header.0.value", i), target.Header.GetValue()),
+			}}
+		case *corev1.HTTPCredentialFieldV3_QueryParam:
+			item["query_param"] = []any{map[string]any{
+				"key":   target.QueryParam.GetKey(),
+				"value": flattenSecretValue(priorSecret, fmt.Sprintf("http.0.field.%d.query_param.0.value", i), target.QueryParam.GetValue()),
+			}}
+		case *corev1.HTTPCredentialFieldV3_JsonPath:
+			item["json_path"] = []any{map[string]any{
+				"key":   target.JsonPath.GetKey(),
+				"value": flattenSecretValue(priorSecret, fmt.Sprintf("http.0.field.%d.json_path.0.value", i), target.JsonPath.GetValue()),
+			}}
+		case *corev1.HTTPCredentialFieldV3_FormField:
+			item["form_field"] = []any{map[string]any{
+				"key":   target.FormField.GetKey(),
+				"value": flattenSecretValue(priorSecret, fmt.Sprintf("http.0.field.%d.form_field.0.value", i), target.FormField.GetValue()),
+			}}
+		}
+		return item
 	})
 }
 

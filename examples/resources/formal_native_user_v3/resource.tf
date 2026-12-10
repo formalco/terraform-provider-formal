@@ -99,6 +99,33 @@ resource "formal_native_user_v3" "bearer_token" {
   }
 }
 
+# HTTP multi-field and request body injection. Body targets (json_path and
+# form_field) overwrite only values the client already sent.
+resource "formal_native_user_v3" "http_body" {
+  resource_id = formal_resource.api.id
+  label       = "oauth-client"
+
+  http {
+    field {
+      form_field {
+        key = "client_secret"
+        value {
+          environment_variable = "OAUTH_CLIENT_SECRET"
+        }
+      }
+    }
+
+    field {
+      json_path {
+        key = "$.auth.client_secret"
+        value {
+          environment_variable = "OAUTH_CLIENT_SECRET"
+        }
+      }
+    }
+  }
+}
+
 # Credentials resolved at connection time by a hook running on the connector,
 # for example to mint short-lived credentials from a secrets manager.
 resource "formal_native_user_v3" "from_hook" {

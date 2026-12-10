@@ -46,10 +46,10 @@ func ResourceResource() *schema.Resource {
 	return &schema.Resource{
 		// This description is used by the documentation generator and the language server.
 		Description:   "Registering a Resource with Formal.",
-		CreateContext: resourceDatastoreCreate,
-		ReadContext:   resourceDatastoreRead,
-		UpdateContext: resourceDatastoreUpdate,
-		DeleteContext: resourceDatastoreDelete,
+		CreateContext: resourceResourceCreate,
+		ReadContext:   resourceResourceRead,
+		UpdateContext: resourceResourceUpdate,
+		DeleteContext: resourceResourceDelete,
 
 		Timeouts: &schema.ResourceTimeout{
 			Create: schema.DefaultTimeout(25 * time.Minute),
@@ -186,7 +186,7 @@ func getAliasesFromResourceData(d *schema.ResourceData) ([]string, error) {
 	return aliases, nil
 }
 
-func resourceDatastoreCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceResourceCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	// use the meta value to retrieve your client from the provider configure method
 	c := meta.(*clients.Clients)
 
@@ -271,7 +271,7 @@ func resourceDatastoreCreate(ctx context.Context, d *schema.ResourceData, meta a
 		}
 	}
 
-	resourceDatastoreRead(ctx, d, meta)
+	resourceResourceRead(ctx, d, meta)
 
 	return diags
 }
@@ -288,14 +288,14 @@ func nativeUsersV3EnabledOnCreate(d *schema.ResourceData) (bool, error) {
 	return enabled, nil
 }
 
-func resourceDatastoreRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceResourceRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	// use the meta value to retrieve your client from the provider configure method
 	c := meta.(*clients.Clients)
 	var diags diag.Diagnostics
 
-	datastoreId := d.Id()
+	resourceId := d.Id()
 
-	res, err := c.Grpc.Sdk.ResourceServiceClient.GetResource(ctx, &corev1.GetResourceRequest{Id: datastoreId})
+	res, err := c.Grpc.Sdk.ResourceServiceClient.GetResource(ctx, &corev1.GetResourceRequest{Id: resourceId})
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			// Datastore was deleted
@@ -338,16 +338,16 @@ func resourceDatastoreRead(ctx context.Context, d *schema.ResourceData, meta any
 
 var resourceFieldsThatCanChange = []string{"name", "hostname", "port", "termination_protection", "forward_client_ip_headers", "forward_username_header", "space_id", "tags", "aliases", "native_users_v3_enabled"}
 
-func resourceDatastoreUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceResourceUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	c := meta.(*clients.Clients)
-	datastoreId := d.Id()
+	resourceId := d.Id()
 
 	fieldsThatCanChange := resourceFieldsThatCanChange
 	if d.HasChangesExcept(fieldsThatCanChange...) {
 		return diag.Errorf("At the moment you can only update the following fields: %s. If you'd like to update other fields, please message the Formal team and we're happy to help.", strings.Join(fieldsThatCanChange, ", "))
 	}
 
-	req := &corev1.UpdateResourceRequest{Id: datastoreId}
+	req := &corev1.UpdateResourceRequest{Id: resourceId}
 
 	if d.HasChange("name") {
 		name := d.Get("name").(string)
@@ -410,7 +410,7 @@ func resourceDatastoreUpdate(ctx context.Context, d *schema.ResourceData, meta a
 	if d.HasChange("native_users_v3_enabled") {
 		enabled := d.Get("native_users_v3_enabled").(bool)
 		if _, err := c.Grpc.Sdk.ResourceServiceClient.UpdateResourceNativeUsersV3Enabled(ctx, &corev1.UpdateResourceNativeUsersV3EnabledRequest{
-			Id:      datastoreId,
+			Id:      resourceId,
 			Enabled: &enabled,
 		}); err != nil {
 			return diag.FromErr(err)
@@ -422,23 +422,23 @@ func resourceDatastoreUpdate(ctx context.Context, d *schema.ResourceData, meta a
 		return diag.FromErr(err)
 	}
 
-	return resourceDatastoreRead(ctx, d, meta)
+	return resourceResourceRead(ctx, d, meta)
 }
 
-func resourceDatastoreDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceResourceDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	// use the meta value to retrieve your client from the provider configure method
 	c := meta.(*clients.Clients)
 	// Warning or errors can be collected in a slice type
 	var diags diag.Diagnostics
 
-	dsId := d.Id()
+	resourceId := d.Id()
 	terminationProtection := d.Get("termination_protection").(bool)
 
 	if terminationProtection {
 		return diag.Errorf("Datastore cannot be deleted because termination_protection is set to true")
 	}
 
-	_, err := c.Grpc.Sdk.ResourceServiceClient.DeleteResource(ctx, &corev1.DeleteResourceRequest{Id: dsId})
+	_, err := c.Grpc.Sdk.ResourceServiceClient.DeleteResource(ctx, &corev1.DeleteResourceRequest{Id: resourceId})
 	if err != nil {
 		return diag.FromErr(err)
 	}

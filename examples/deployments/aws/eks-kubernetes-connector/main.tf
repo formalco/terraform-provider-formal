@@ -212,10 +212,12 @@ resource "helm_release" "formal_connector" {
     [yamlencode({
       formalAPIKey = formal_connector.kubernetes_connector.api_key
       connectorId  = formal_connector.kubernetes_connector.id
-      ports = {
-        kubernetes  = 443
-        healthCheck = 8080
-      }
+      ports = [
+        {
+          name = "kubernetes"
+          port = 443
+        },
+      ]
       serviceAccount = {
         create = false
         name   = kubernetes_service_account.connector.metadata[0].name

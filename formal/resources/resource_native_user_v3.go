@@ -43,6 +43,7 @@ var nativeUserV3CredentialBlocks = []string{
 	"linked_http_basic",
 	"linked_http_bearer",
 	"passthrough",
+	"http",
 }
 
 var nativeUserV3TypeNames = []string{
@@ -59,6 +60,7 @@ var nativeUserV3TypeNames = []string{
 	"http_bearer",
 	"http_api_key_header",
 	"http_api_key_query",
+	"http",
 }
 
 func ResourceNativeUserV3() *schema.Resource {
@@ -283,9 +285,62 @@ func nativeUserV3Schema() map[string]*schema.Schema {
 			"Sends the credentials the client sent to the Resource, instead of credentials held by the connector.",
 			map[string]*schema.Schema{},
 		),
+		"http": credentialBlock(
+			"HTTP authentication injecting one or more headers, query parameters, JSON body paths, or form-encoded body fields. Body targets overwrite only values the client already sent.",
+			map[string]*schema.Schema{
+				"field": {
+					Description: "A credential field to inject. Set exactly one of `header`, `query_param`, `json_path`, or `form_field`.",
+					Type:        schema.TypeList,
+					Optional:    true,
+					Elem: &schema.Resource{
+						Schema: httpCredentialFieldSchema(),
+					},
+				},
+			},
+		),
 	}
 
 	return s
+}
+
+func httpCredentialFieldSchema() map[string]*schema.Schema {
+	return map[string]*schema.Schema{
+		"header": httpCredentialTargetBlock(
+			"Inject the secret as an HTTP request header.",
+			"The name of the header.",
+			"The header value.",
+		),
+		"query_param": httpCredentialTargetBlock(
+			"Inject the secret as an HTTP query parameter.",
+			"The name of the query parameter.",
+			"The query parameter value.",
+		),
+		"json_path": httpCredentialTargetBlock(
+			"Overwrite every match of an RFC 9535 JSONPath in a JSON request body. Leaves the body unchanged when nothing matches.",
+			"The RFC 9535 JSONPath, for example `$.auth.client_secret`.",
+			"The value to write at matching JSONPath locations.",
+		),
+		"form_field": httpCredentialTargetBlock(
+			"Overwrite a field in an `application/x-www-form-urlencoded` request body when the client already sent that field.",
+			"The form field name, for example `client_secret`.",
+			"The value to write for the form field.",
+		),
+	}
+}
+
+func httpCredentialTargetBlock(description, keyDescription, valueDescription string) *schema.Schema {
+	return &schema.Schema{
+		Description: description + " Set exactly one of `header`, `query_param`, `json_path`, or `form_field`.",
+		Type:        schema.TypeList,
+		Optional:    true,
+		MaxItems:    1,
+		Elem: &schema.Resource{
+			Schema: map[string]*schema.Schema{
+				"key":   requiredString(keyDescription),
+				"value": secretBlock(valueDescription),
+			},
+		},
+	}
 }
 
 // credentialBlock wraps a credential variant's fields in a single-item block that
