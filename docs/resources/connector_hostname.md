@@ -3,12 +3,12 @@
 page_title: "formal_connector_hostname Resource - terraform-provider-formal"
 subcategory: ""
 description: |-
-  Registering a Connector Hostname with Formal.
+  Register a Connector hostname. Set either hostname or hostname_prefix. Switching between them replaces the hostname.
 ---
 
 # formal_connector_hostname (Resource)
 
-Registering a Connector Hostname with Formal.
+Register a Connector hostname. Set either `hostname` or `hostname_prefix`. Switching between them replaces the hostname.
 
 
 
@@ -18,12 +18,13 @@ Registering a Connector Hostname with Formal.
 ### Required
 
 - `connector_id` (String) The ID of the Connector this hostname is linked to.
-- `hostname` (String) The hostname for this Connector hostname.
 
 ### Optional
 
 - `certificate` (String, Sensitive) The TLS certificate for this hostname. It should be in PEM format and only be set if the hostname is not managed by Formal.
 - `dns_record` (String) The DNS record for this hostname.
+- `hostname` (String) The full hostname. When you set `hostname_prefix`, this contains the resolved hostname after creation.
+- `hostname_prefix` (String) For Formal-managed DNS, set a prefix such as `postgres` and provide `dns_record`. The provider needs permission to read your organization's DNS suffix with `GetConnectorHostnameSuffix` at creation. Later zone changes do not rename the hostname.
 - `managed_tls` (Boolean, Deprecated) Deprecated: If set to true, Formal will manage the TLS certificate for this hostname.
 - `private_key` (String, Sensitive) The TLS private key for this hostname. It should be in PEM format and only be set if the hostname is not managed by Formal.
 - `termination_protection` (Boolean) If set to true, this connector hostname cannot be deleted.

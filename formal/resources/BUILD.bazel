@@ -14,6 +14,7 @@ go_library(
         "resource_connector_listener_rule.go",
         "resource_connector_satellite_link.go",
         "resource_connector_token_encryption_key.go",
+        "resource_connector_vpn.go",
         "resource_dashboard.go",
         "resource_data_discovery.go",
         "resource_data_label.go",
@@ -91,10 +92,13 @@ go_library(
 go_test(
     name = "resources_test",
     srcs = [
+        "helpers_test.go",
         "native_user_v3_credentials_test.go",
         "resource_connector_configuration_test.go",
+        "resource_connector_hostname_test.go",
         "resource_connector_listener_rule_technology_test.go",
         "resource_connector_listener_test.go",
+        "resource_connector_vpn_test.go",
         "resource_dashboard_test.go",
         "resource_form_test.go",
         "resource_group_link_user_test.go",

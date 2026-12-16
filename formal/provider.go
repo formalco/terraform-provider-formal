@@ -126,6 +126,7 @@ func New(version string) func() *schema.Provider {
 				"formal_connector_listener_rule":            resource.ResourceConnectorListenerRule(),
 				"formal_connector_listener_link":            resource.ResourceConnectorListenerLink(),
 				"formal_connector_satellite_link":           resource.ResourceConnectorSatelliteLink(),
+				"formal_connector_vpn":                      resource.ResourceConnectorVpn(),
 				"formal_permission":                         resource.ResourcePermission(),
 				"formal_policy":                             resource.ResourcePolicy(),
 				"formal_policy_data_loader":                 resource.ResourcePolicyDataLoader(),

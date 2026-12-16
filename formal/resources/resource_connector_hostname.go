@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -11,15 +12,17 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 
 	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 	"github.com/formalco/terraform-provider-formal/formal/clients"
 )
 
 func ResourceConnectorHostname() *schema.Resource {
+	const dnsLabel = `[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`
+
 	return &schema.Resource{
-		// This description is used by the documentation generator and the language server.
-		Description:   "Registering a Connector Hostname with Formal.",
+		Description:   "Register a Connector hostname. Set either `hostname` or `hostname_prefix`. Switching between them replaces the hostname.",
 		CreateContext: resourceConnectorHostnameCreate,
 		ReadContext:   resourceConnectorHostnameRead,
 		UpdateContext: resourceConnectorHostnameUpdate,
@@ -46,11 +49,25 @@ func ResourceConnectorHostname() *schema.Resource {
 				ForceNew:    true,
 			},
 			"hostname": {
-				// This description is used by the documentation generator and the language server.
-				Description: "The hostname for this Connector hostname.",
-				Type:        schema.TypeString,
-				Required:    true,
-				ForceNew:    true,
+				Description:  "The full hostname. When you set `hostname_prefix`, this contains the resolved hostname after creation.",
+				Type:         schema.TypeString,
+				Optional:     true,
+				Computed:     true,
+				ForceNew:     true,
+				ExactlyOneOf: []string{"hostname", "hostname_prefix"},
+			},
+			"hostname_prefix": {
+				Description:   "For Formal-managed DNS, set a prefix such as `postgres` and provide `dns_record`. The provider needs permission to read your organization's DNS suffix with `GetConnectorHostnameSuffix` at creation. Later zone changes do not rename the hostname.",
+				Type:          schema.TypeString,
+				Optional:      true,
+				ForceNew:      true,
+				ExactlyOneOf:  []string{"hostname", "hostname_prefix"},
+				RequiredWith:  []string{"dns_record"},
+				ConflictsWith: []string{"certificate", "private_key"},
+				ValidateFunc: validation.StringMatch(
+					regexp.MustCompile(`^`+dnsLabel+`(\.`+dnsLabel+`)*$`),
+					"must consist of lowercase DNS labels of up to 63 characters each",
+				),
 			},
 			"managed_tls": {
 				// This description is used by the documentation generator and the language server.
@@ -102,11 +119,7 @@ func ResourceConnectorHostname() *schema.Resource {
 }
 
 func resourceConnectorHostnameCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	// use the meta value to retrieve your client from the provider configure method
 	c := meta.(*clients.Clients)
-
-	// Warning or errors can be collected in a slice type
-	var diags diag.Diagnostics
 
 	certificate := d.Get("certificate").(string)
 	privateKey := d.Get("private_key").(string)
@@ -116,6 +129,24 @@ func resourceConnectorHostnameCreate(ctx context.Context, d *schema.ResourceData
 		Hostname:              d.Get("hostname").(string),
 		TerminationProtection: d.Get("termination_protection").(bool),
 		DnsRecord:             d.Get("dns_record").(string),
+	}
+
+	if prefix, ok := d.GetOk("hostname_prefix"); ok {
+		resp, err := c.Grpc.Sdk.ConnectorServiceClient.GetConnectorHostnameSuffix(ctx, &corev1.GetConnectorHostnameSuffixRequest{})
+		if connect.CodeOf(err) == connect.CodeUnimplemented {
+			return diag.Errorf("This control plane does not support GetConnectorHostnameSuffix. Upgrade the control plane or specify a full hostname instead of hostname_prefix.")
+		}
+		if err != nil {
+			return diag.FromErr(err)
+		}
+		if resp.Suffix == "" {
+			return diag.Errorf("Managed DNS is disabled on this control plane. Specify a full hostname instead of hostname_prefix.")
+		}
+		req.Hostname = prefix.(string) + "." + resp.Suffix
+		if len(req.Hostname) > 253 {
+			return diag.Errorf("The resolved hostname exceeds 253 characters. Use a shorter hostname_prefix.")
+		}
+		req.ManagedTls = true
 	}
 
 	if certificate != "" && privateKey != "" {
@@ -129,7 +160,7 @@ func resourceConnectorHostnameCreate(ctx context.Context, d *schema.ResourceData
 	}
 
 	d.SetId(res.ConnectorHostname.Id)
-	resourceConnectorHostnameRead(ctx, d, meta)
+	diags := resourceConnectorHostnameRead(ctx, d, meta)
 
 	if certificate != "" && privateKey != "" {
 		d.Set("certificate", certificate)
