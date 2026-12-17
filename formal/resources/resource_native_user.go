@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
-	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -49,27 +48,26 @@ func ResourceNativeUser() *schema.Resource {
 			},
 			"native_user_secret": {
 				// This description is used by the documentation generator and the language server.
-				Description:  "The password of the Native User. Prefer using `native_user_secret_wo` to avoid storing the secret in Terraform state.",
-				Type:         schema.TypeString,
-				Optional:     true,
-				Sensitive:    true,
-				ExactlyOneOf: []string{"native_user_secret", "native_user_secret_wo"},
+				Description:   "The password of the Native User. Prefer using `native_user_secret_wo` to avoid storing the secret in Terraform state.",
+				Type:          schema.TypeString,
+				Optional:      true,
+				Sensitive:     true,
+				ConflictsWith: []string{"native_user_secret_wo"},
 			},
 			"native_user_secret_wo": {
 				// This description is used by the documentation generator and the language server.
-				Description:  "Write-only password of the Native User. This value is not stored in Terraform state. Requires Terraform 1.11+.",
-				Type:         schema.TypeString,
-				Optional:     true,
-				WriteOnly:    true,
-				ExactlyOneOf: []string{"native_user_secret", "native_user_secret_wo"},
-				RequiredWith: []string{"native_user_secret_wo_version"},
+				Description:   "Write-only password of the Native User. This value is not stored in Terraform state, and is only needed when `native_user_secret_wo_version` changes. Requires Terraform 1.11+.",
+				Type:          schema.TypeString,
+				Optional:      true,
+				WriteOnly:     true,
+				ConflictsWith: []string{"native_user_secret"},
+				RequiredWith:  []string{"native_user_secret_wo_version"},
 			},
 			"native_user_secret_wo_version": {
 				// This description is used by the documentation generator and the language server.
-				Description:  "Version trigger for `native_user_secret_wo`. Increment this value to update the secret.",
-				Type:         schema.TypeInt,
-				Optional:     true,
-				RequiredWith: []string{"native_user_secret_wo"},
+				Description: "Version trigger for `native_user_secret_wo`. Increment this value, with `native_user_secret_wo` set, to update the secret.",
+				Type:        schema.TypeInt,
+				Optional:    true,
 			},
 			"use_as_default": {
 				// This description is used by the documentation generator and the language server.
@@ -100,21 +98,10 @@ func resourceNativeUserCreate(ctx context.Context, d *schema.ResourceData, meta 
 	UseAsDefault := d.Get("use_as_default").(bool)
 	TerminationProtection := d.Get("termination_protection").(bool)
 
-	// Get secret from either native_user_secret or native_user_secret_wo
-	var Secret string
-	if v, ok := d.GetOk("native_user_secret"); ok {
-		Secret = v.(string)
-	} else {
-		// Try write-only attribute
-		woVal, rawDiags := d.GetRawConfigAt(cty.GetAttrPath("native_user_secret_wo"))
-		if rawDiags.HasError() {
-			return diag.Errorf("failed to get native_user_secret_wo: %v", rawDiags)
-		}
-		if !woVal.IsNull() && woVal.Type() == cty.String {
-			Secret = woVal.AsString()
-		}
+	Secret, _, err := resolveWriteOnlySecret(d, "native_user_secret", "native_user_secret_wo")
+	if err != nil {
+		return diag.FromErr(err)
 	}
-
 	if Secret == "" {
 		return diag.Errorf("one of `native_user_secret` or `native_user_secret_wo` must be specified")
 	}
@@ -186,18 +173,13 @@ func resourceNativeUserUpdate(ctx context.Context, d *schema.ResourceData, meta 
 			return diag.FromErr(err)
 		}
 	}
-	if d.HasChange("native_user_secret") || d.HasChange("native_user_secret_wo_version") {
-		var secret string
-		if v, ok := d.GetOk("native_user_secret"); ok {
-			secret = v.(string)
-		} else {
-			woVal, rawDiags := d.GetRawConfigAt(cty.GetAttrPath("native_user_secret_wo"))
-			if rawDiags.HasError() {
-				return diag.Errorf("failed to get native_user_secret_wo: %v", rawDiags)
-			}
-			if !woVal.IsNull() && woVal.Type() == cty.String {
-				secret = woVal.AsString()
-			}
+	secret, changed, err := resolveWriteOnlySecret(d, "native_user_secret", "native_user_secret_wo")
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	if changed {
+		if secret == "" {
+			return diag.Errorf("one of `native_user_secret` or `native_user_secret_wo` must be specified")
 		}
 		_, err := c.Grpc.Sdk.ResourceServiceClient.UpdateNativeUser(ctx, &corev1.UpdateNativeUserRequest{
 			Id:     id,

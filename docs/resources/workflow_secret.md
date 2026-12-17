@@ -46,8 +46,8 @@ variable "slack_webhook_url" {
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
 - `value` (String, Sensitive) The value of the secret. The API never returns it, so it is not read back. Prefer `value_wo` to keep the secret out of Terraform state.
-- `value_wo` (String, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only value of the secret. This value is not stored in Terraform state, so it must stay in the configuration. Requires Terraform 1.11+ and `value_wo_version`.
-- `value_wo_version` (Number) Version trigger for `value_wo`. Increment this value to update the secret.
+- `value_wo` (String, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only value of the secret. This value is not stored in Terraform state, and is only needed when `value_wo_version` changes. Requires Terraform 1.11+ and `value_wo_version`.
+- `value_wo_version` (Number) Version trigger for `value_wo`. Increment this value, with `value_wo` set, to update the secret.
 
 ### Read-Only
 

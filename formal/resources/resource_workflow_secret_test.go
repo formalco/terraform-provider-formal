@@ -130,12 +130,14 @@ func newWorkflowSecretTestClients(t *testing.T, server *workflowSecretTestServer
 	return &clients.Clients{Grpc: &api.GrpcClient{Sdk: sdkClient}}
 }
 
-// applyWorkflowSecret plans next against prior (nil to create), with raw as the
-// configuration Terraform keeps for write-only attributes. An empty plan is a no-op.
-func applyWorkflowSecret(t *testing.T, meta *clients.Clients, prior *terraform.InstanceState, next map[string]any, raw cty.Value) (*terraform.InstanceState, diag.Diagnostics) {
+// applyWorkflowSecret plans next against prior (nil to create), with value_wo
+// as the write-only value Terraform keeps out of next (null when unset). An
+// empty plan is a no-op.
+func applyWorkflowSecret(t *testing.T, meta *clients.Clients, prior *terraform.InstanceState, next map[string]any, valueWO cty.Value) (*terraform.InstanceState, diag.Diagnostics) {
 	t.Helper()
 	r := ResourceWorkflowSecret()
-	if prior != nil && !raw.IsNull() {
+	raw := rawConfig(r, next, map[string]cty.Value{"value_wo": valueWO})
+	if prior != nil {
 		prior.RawConfig = raw
 	}
 	diff, err := r.Diff(t.Context(), prior, terraform.NewResourceConfigRaw(next), meta)
@@ -143,9 +145,7 @@ func applyWorkflowSecret(t *testing.T, meta *clients.Clients, prior *terraform.I
 	if diff == nil {
 		return prior, nil
 	}
-	if !raw.IsNull() {
-		diff.RawConfig = raw
-	}
+	diff.RawConfig = raw
 	return r.Apply(t.Context(), prior, diff, meta)
 }
 
@@ -161,6 +161,8 @@ func TestWorkflowSecretSchema(t *testing.T) {
 	for _, key := range []string{"value", "value_wo", "value_wo_version"} {
 		require.False(t, r.Schema[key].ForceNew, key)
 	}
+	diags := r.Validate(terraform.NewResourceConfigRaw(map[string]any{"workflow_id": "workflow_1", "name": "token", "value_wo_version": 1}))
+	require.False(t, diags.HasError(), "value_wo_version needs no value_wo: %v", diags)
 }
 
 func TestWorkflowSecretNameValidation(t *testing.T) {
@@ -183,7 +185,7 @@ func TestWorkflowSecretCreateAndUpdateValue(t *testing.T) {
 	meta := newWorkflowSecretTestClients(t, server)
 	config := map[string]any{"workflow_id": "workflow_1", "name": "token", "value": "v1"}
 
-	state, diags := applyWorkflowSecret(t, meta, nil, config, cty.NullVal(cty.EmptyObject))
+	state, diags := applyWorkflowSecret(t, meta, nil, config, cty.NullVal(cty.String))
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Equal(t, "workflowsecret_token", state.ID)
 	require.Equal(t, "workflow_1", state.Attributes["workflow_id"])
@@ -191,13 +193,13 @@ func TestWorkflowSecretCreateAndUpdateValue(t *testing.T) {
 	require.NotEmpty(t, state.Attributes["created_at"])
 	require.Equal(t, "v1", server.values["workflowsecret_token"])
 
-	state, diags = applyWorkflowSecret(t, meta, state, config, cty.NullVal(cty.EmptyObject))
+	state, diags = applyWorkflowSecret(t, meta, state, config, cty.NullVal(cty.String))
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Empty(t, server.updates, "an unchanged value is not resent")
 
 	rotated := maps.Clone(config)
 	rotated["value"] = "v2"
-	state, diags = applyWorkflowSecret(t, meta, state, rotated, cty.NullVal(cty.EmptyObject))
+	state, diags = applyWorkflowSecret(t, meta, state, rotated, cty.NullVal(cty.String))
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Len(t, server.updates, 1)
 	require.Equal(t, "workflowsecret_token", server.updates[0].Id)
@@ -211,24 +213,64 @@ func TestWorkflowSecretWriteOnlyValue(t *testing.T) {
 	server := &workflowSecretTestServer{}
 	meta := newWorkflowSecretTestClients(t, server)
 	config := map[string]any{"workflow_id": "workflow_1", "name": "token", "value_wo_version": 1}
+	unset := cty.NullVal(cty.String)
 
-	state, diags := applyWorkflowSecret(t, meta, nil, config, cty.ObjectVal(map[string]cty.Value{"value_wo": cty.StringVal("s3cret")}))
+	_, diags := applyWorkflowSecret(t, meta, nil, config, unset)
+	require.True(t, diags.HasError(), "a new workflow secret needs a value")
+	require.Empty(t, server.values)
+
+	state, diags := applyWorkflowSecret(t, meta, nil, config, cty.StringVal("s3cret"))
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Equal(t, "s3cret", server.values["workflowsecret_token"])
 	require.NotContains(t, state.Attributes, "value_wo")
 	require.Empty(t, state.Attributes["value"])
 
-	rotatedRaw := cty.ObjectVal(map[string]cty.Value{"value_wo": cty.StringVal("rotated")})
-	state, diags = applyWorkflowSecret(t, meta, state, config, rotatedRaw)
+	rotated := cty.StringVal("rotated")
+	state, diags = applyWorkflowSecret(t, meta, state, config, rotated)
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Empty(t, server.updates, "a new write-only value is only sent when value_wo_version changes")
 
 	bumped := maps.Clone(config)
 	bumped["value_wo_version"] = 2
-	_, diags = applyWorkflowSecret(t, meta, state, bumped, rotatedRaw)
+	state, diags = applyWorkflowSecret(t, meta, state, bumped, rotated)
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Len(t, server.updates, 1)
 	require.Equal(t, "rotated", server.values["workflowsecret_token"])
+
+	state, diags = applyWorkflowSecret(t, meta, state, bumped, unset)
+	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+	require.Len(t, server.updates, 1, "an unchanged value_wo_version needs no value_wo")
+
+	bumped["value_wo_version"] = 3
+	_, diags = applyWorkflowSecret(t, meta, state, bumped, unset)
+	require.True(t, diags.HasError(), "a new value_wo_version needs value_wo")
+	require.Len(t, server.updates, 1)
+}
+
+func TestWorkflowSecretMovesBetweenValueAndValueWO(t *testing.T) {
+	t.Parallel()
+
+	server := &workflowSecretTestServer{}
+	meta := newWorkflowSecretTestClients(t, server)
+	plain := map[string]any{"workflow_id": "workflow_1", "name": "token", "value": "v1"}
+
+	_, diags := applyWorkflowSecret(t, meta, nil, map[string]any{"workflow_id": "workflow_1", "name": "token", "value": "v1", "value_wo_version": 1}, cty.NullVal(cty.String))
+	require.True(t, diags.HasError(), "value_wo_version requires value_wo")
+	require.Empty(t, server.values)
+
+	state, diags := applyWorkflowSecret(t, meta, nil, plain, cty.NullVal(cty.String))
+	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+	require.Equal(t, "v1", server.values["workflowsecret_token"])
+
+	writeOnly := map[string]any{"workflow_id": "workflow_1", "name": "token", "value_wo_version": 0}
+	state, diags = applyWorkflowSecret(t, meta, state, writeOnly, cty.StringVal("v2"))
+	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+	require.Equal(t, "v2", server.values["workflowsecret_token"], "moving to value_wo sends it, even when version 0 reads as unchanged")
+
+	plain["value"] = "v3"
+	_, diags = applyWorkflowSecret(t, meta, state, plain, cty.NullVal(cty.String))
+	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+	require.Equal(t, "v3", server.values["workflowsecret_token"])
 }
 
 func TestWorkflowSecretReadFindsSecretAcrossPages(t *testing.T) {

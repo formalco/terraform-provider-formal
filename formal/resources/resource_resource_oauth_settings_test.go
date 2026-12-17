@@ -89,7 +89,7 @@ func TestResourceOAuthSettingsSchema(t *testing.T) {
 	require.Equal(t, []string{"client_secret_wo"}, r.Schema["client_secret"].ConflictsWith)
 	require.Equal(t, []string{"client_secret"}, r.Schema["client_secret_wo"].ConflictsWith)
 	require.Equal(t, []string{"client_secret_wo_version"}, r.Schema["client_secret_wo"].RequiredWith)
-	require.Equal(t, []string{"client_secret_wo"}, r.Schema["client_secret_wo_version"].RequiredWith)
+	require.Empty(t, r.Schema["client_secret_wo_version"].RequiredWith)
 	for _, key := range []string{"resource_id", "upstream_oauth_mode", "client_id", "issuer"} {
 		require.True(t, r.Schema[key].ForceNew, key)
 	}
@@ -205,25 +205,22 @@ func TestResourceOAuthSettingsPlanSkipsUnknownValues(t *testing.T) {
 // been created with, then applies the plan.
 func applyResourceOAuthSettings(t *testing.T, meta *clients.Clients, prior, next map[string]any) diag.Diagnostics {
 	t.Helper()
-	return applyResourceOAuthSettingsRaw(t, meta, prior, next, cty.NullVal(cty.EmptyObject))
+	return applyResourceOAuthSettingsRaw(t, meta, prior, next, cty.NullVal(cty.String))
 }
 
-// applyResourceOAuthSettingsRaw plans next against prior, with raw as the
-// configuration Terraform keeps for write-only attributes.
-func applyResourceOAuthSettingsRaw(t *testing.T, meta *clients.Clients, prior, next map[string]any, raw cty.Value) diag.Diagnostics {
+// applyResourceOAuthSettingsRaw plans next against prior, with clientSecretWO
+// as the write-only secret Terraform keeps out of next (null when unset).
+func applyResourceOAuthSettingsRaw(t *testing.T, meta *clients.Clients, prior, next map[string]any, clientSecretWO cty.Value) diag.Diagnostics {
 	t.Helper()
 	r := ResourceResourceOAuthSettings()
 	d := schema.TestResourceDataRaw(t, r.Schema, prior)
 	d.SetId(prior["resource_id"].(string))
 	state := d.State()
-	if !raw.IsNull() {
-		state.RawConfig = raw
-	}
+	raw := rawConfig(r, next, map[string]cty.Value{"client_secret_wo": clientSecretWO})
+	state.RawConfig = raw
 	diff, err := r.Diff(t.Context(), state, terraform.NewResourceConfigRaw(next), meta)
 	require.NoError(t, err)
-	if !raw.IsNull() {
-		diff.RawConfig = raw
-	}
+	diff.RawConfig = raw
 	_, diags := r.Apply(t.Context(), state, diff, meta)
 	return diags
 }
@@ -306,30 +303,74 @@ func TestResourceOAuthSettingsWriteOnlySecret(t *testing.T) {
 		"client_secret_wo_version": 1,
 		"requested_scopes":         []any{"repo", "read:org"},
 	}
-	raw := cty.ObjectVal(map[string]cty.Value{"client_secret_wo": cty.StringVal("s3cret")})
+	secret := cty.StringVal("s3cret")
 	with := func(changes map[string]any) map[string]any {
 		next := maps.Clone(prior)
 		maps.Copy(next, changes)
 		return next
 	}
 
-	diags := applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"requested_scopes": []any{"repo"}}), raw)
+	diags := applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"requested_scopes": []any{"repo"}}), secret)
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Len(t, updates, 1)
 	require.Nil(t, updates[0].ClientSecret, "an unchanged write-only secret is kept rather than resent")
 
-	diags = applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"client_secret_wo_version": 2}), raw)
+	diags = applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"client_secret_wo_version": 2}), secret)
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Len(t, updates, 2)
 	require.Equal(t, "s3cret", updates[1].GetClientSecret())
 
-	diags = applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"client_secret_wo_version": 3}), cty.ObjectVal(map[string]cty.Value{
-		"client_secret_wo": cty.StringVal(""),
-	}))
+	diags = applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"client_secret_wo_version": 3}), cty.StringVal(""))
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Len(t, updates, 3)
 	require.NotNil(t, updates[2].ClientSecret, "an empty write-only secret makes the client public")
 	require.Empty(t, updates[2].GetClientSecret())
+
+	diags = applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"requested_scopes": []any{"read:org"}}), cty.NullVal(cty.String))
+	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+	require.Len(t, updates, 4)
+	require.Nil(t, updates[3].ClientSecret, "an unchanged version needs no write-only secret")
+
+	diags = applyResourceOAuthSettingsRaw(t, meta, prior, with(map[string]any{"client_secret_wo_version": 4}), cty.NullVal(cty.String))
+	require.True(t, diags.HasError(), "a new version needs the write-only secret")
+	require.Len(t, updates, 4)
+}
+
+func TestResourceOAuthSettingsMovesBetweenSecretAndWriteOnlySecret(t *testing.T) {
+	t.Parallel()
+
+	var updates []*corev1.UpdateResourceOAuthSettingsRequest
+	meta := newResourceOAuthSettingsTestClients(t, resourceOAuthSettingsTestServer{
+		update: func(req *corev1.UpdateResourceOAuthSettingsRequest) (*corev1.UpdateResourceOAuthSettingsResponse, error) {
+			updates = append(updates, req)
+			return &corev1.UpdateResourceOAuthSettingsResponse{ResourceOauthSettings: &corev1.ResourceOAuthSettings{
+				Id:                "resourceoauthsetting_1",
+				ResourceId:        req.ResourceId,
+				UpstreamOauthMode: upstreamOAuthModePreRegistered,
+				ClientId:          "Iv1.abc",
+			}}, nil
+		},
+	})
+	writeOnly := map[string]any{
+		"resource_id":              "resource_github",
+		"upstream_oauth_mode":      upstreamOAuthModePreRegistered,
+		"client_id":                "Iv1.abc",
+		"client_secret_wo_version": 1,
+	}
+	plain := maps.Clone(writeOnly)
+	delete(plain, "client_secret_wo_version")
+	plain["client_secret"] = "plain"
+
+	diags := applyResourceOAuthSettingsRaw(t, meta, writeOnly, plain, cty.NullVal(cty.String))
+	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+	require.Len(t, updates, 1)
+	require.Equal(t, "plain", updates[0].GetClientSecret(), "moving to client_secret sends it")
+
+	writeOnly["client_secret_wo_version"] = 0
+	diags = applyResourceOAuthSettingsRaw(t, meta, plain, writeOnly, cty.StringVal("s3cret"))
+	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+	require.Len(t, updates, 2)
+	require.Equal(t, "s3cret", updates[1].GetClientSecret(), "moving to client_secret_wo sends it, even when version 0 reads as unchanged")
 }
 
 func TestResourceOAuthSettingsCreateAndRead(t *testing.T) {
@@ -406,21 +447,32 @@ func TestResourceOAuthSettingsCreateWriteOnlySecret(t *testing.T) {
 		},
 	})
 	r := ResourceResourceOAuthSettings()
-	diff, err := r.Diff(t.Context(), nil, terraform.NewResourceConfigRaw(map[string]any{
-		"resource_id":              "resource_github",
-		"upstream_oauth_mode":      upstreamOAuthModePreRegistered,
-		"client_id":                "Iv1.abc",
-		"client_secret_wo_version": 1,
-	}), meta)
-	require.NoError(t, err)
-	diff.RawConfig = cty.ObjectVal(map[string]cty.Value{"client_secret_wo": cty.StringVal("s3cret")})
+	create := func(version int, clientSecretWO cty.Value) (*terraform.InstanceState, diag.Diagnostics) {
+		config := map[string]any{
+			"resource_id":              "resource_github",
+			"upstream_oauth_mode":      upstreamOAuthModePreRegistered,
+			"client_id":                "Iv1.abc",
+			"client_secret_wo_version": version,
+		}
+		diff, err := r.Diff(t.Context(), nil, terraform.NewResourceConfigRaw(config), meta)
+		require.NoError(t, err)
+		diff.RawConfig = rawConfig(r, config, map[string]cty.Value{"client_secret_wo": clientSecretWO})
+		return r.Apply(t.Context(), nil, diff, meta)
+	}
 
-	state, diags := r.Apply(t.Context(), nil, diff, meta)
+	state, diags := create(1, cty.StringVal("s3cret"))
 	require.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
 	require.Equal(t, "s3cret", created.ClientSecret)
 	require.NotContains(t, state.Attributes, "client_secret_wo")
 	require.Empty(t, state.Attributes["client_secret"])
 	require.Equal(t, "1", state.Attributes["client_secret_wo_version"])
+
+	for _, version := range []int{0, 1} {
+		created = nil
+		_, diags = create(version, cty.NullVal(cty.String))
+		require.True(t, diags.HasError(), "version %d without the write-only secret can't create the settings", version)
+		require.Nil(t, created)
+	}
 }
 
 func TestResourceOAuthSettingsCreateOmitsUnsetOptionalFields(t *testing.T) {

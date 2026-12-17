@@ -3,12 +3,10 @@ package resource
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"buf.build/go/protovalidate"
 	"connectrpc.com/connect"
-	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -92,7 +90,7 @@ func ResourceResourceOAuthSettings() *schema.Resource {
 				ConflictsWith: []string{"client_secret_wo"},
 			},
 			"client_secret_wo": {
-				Description:   "Write-only client secret of your OAuth app. This value is not stored in Terraform state, so it must stay in the configuration. Requires Terraform 1.11+ and `client_secret_wo_version`. Leave unset for a public client, which authenticates with PKCE alone. Only allowed when `upstream_oauth_mode` is `pre_registered`. Set it to an empty string and increment `client_secret_wo_version` to make the client public. Rotating or removing the secret keeps linked accounts.",
+				Description:   "Write-only client secret of your OAuth app. This value is not stored in Terraform state, and is only needed when `client_secret_wo_version` changes. Requires Terraform 1.11+ and `client_secret_wo_version`. Leave unset for a public client, which authenticates with PKCE alone. Only allowed when `upstream_oauth_mode` is `pre_registered`. Set it to an empty string and increment `client_secret_wo_version` to make the client public. Rotating or removing the secret keeps linked accounts.",
 				Type:          schema.TypeString,
 				Optional:      true,
 				WriteOnly:     true,
@@ -100,10 +98,9 @@ func ResourceResourceOAuthSettings() *schema.Resource {
 				RequiredWith:  []string{"client_secret_wo_version"},
 			},
 			"client_secret_wo_version": {
-				Description:  "Version trigger for `client_secret_wo`. Increment this value to update the secret.",
-				Type:         schema.TypeInt,
-				Optional:     true,
-				RequiredWith: []string{"client_secret_wo"},
+				Description: "Version trigger for `client_secret_wo`. Increment this value, with `client_secret_wo` set, to update the secret.",
+				Type:        schema.TypeInt,
+				Optional:    true,
 			},
 			"registered_client_id": {
 				Description: "The client ID the authorization server issued when `upstream_oauth_mode` is `dcr`; empty otherwise.",
@@ -169,7 +166,7 @@ func resourceResourceOAuthSettingsCustomizeDiff(_ context.Context, d *schema.Res
 	_, hasClientID := d.GetOk("client_id")
 	_, hasClientSecret := d.GetOk("client_secret")
 	_, hasIssuer := d.GetOk("issuer")
-	writeOnlySecret, configured, unknown, err := writeOnlyClientSecret(d)
+	writeOnlySecret, configured, unknown, err := readWriteOnlyString(d, "client_secret_wo")
 	if err != nil {
 		return err
 	}
@@ -188,47 +185,12 @@ func resourceResourceOAuthSettingsCustomizeDiff(_ context.Context, d *schema.Res
 	})
 }
 
-// writeOnlyClientSecret reads client_secret_wo from the raw configuration.
-// Write-only values are absent from state, so Get never returns them. A null
-// raw configuration means this plan was built without one, and the secret is
-// unset. An empty string is configured: it makes the client public.
-func writeOnlyClientSecret(d interface {
-	GetRawConfig() cty.Value
-	GetRawConfigAt(cty.Path) (cty.Value, diag.Diagnostics)
-},
-) (secret string, configured, unknown bool, err error) {
-	if d.GetRawConfig().IsNull() {
-		return "", false, false, nil
-	}
-	value, diags := d.GetRawConfigAt(cty.GetAttrPath("client_secret_wo"))
-	if diags.HasError() {
-		return "", false, false, fmt.Errorf("failed to get client_secret_wo: %v", diags)
-	}
-	if value.IsNull() {
-		return "", false, false, nil
-	}
-	if !value.IsKnown() {
-		return "", false, true, nil
-	}
-	if value.Type() != cty.String {
-		return "", false, false, errors.New("client_secret_wo must be a known string")
-	}
-	return value.AsString(), true, false, nil
-}
-
 func resourceResourceOAuthSettingsCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	c := meta.(*clients.Clients)
 
-	secret := d.Get("client_secret").(string)
-	writeOnlySecret, configured, unknown, err := writeOnlyClientSecret(d)
+	secret, _, err := resolveWriteOnlySecret(d, "client_secret", "client_secret_wo")
 	if err != nil {
 		return diag.FromErr(err)
-	}
-	if unknown {
-		return diag.Errorf("client_secret_wo must be a known string")
-	}
-	if configured {
-		secret = writeOnlySecret
 	}
 	req := &corev1.CreateResourceOAuthSettingsRequest{
 		ResourceId:        d.Get("resource_id").(string),
@@ -286,17 +248,11 @@ func resourceResourceOAuthSettingsUpdate(ctx context.Context, d *schema.Resource
 		ResourceId:      d.Id(),
 		RequestedScopes: lo.Map(d.Get("requested_scopes").(*schema.Set).List(), func(v any, _ int) string { return v.(string) }),
 	}
-	if d.HasChange("client_secret_wo_version") {
-		secret, configured, unknown, err := writeOnlyClientSecret(d)
-		if err != nil {
-			return diag.FromErr(err)
-		}
-		if unknown || !configured {
-			return diag.Errorf("client_secret_wo_version requires client_secret_wo")
-		}
-		req.ClientSecret = &secret
-	} else if d.HasChange("client_secret") {
-		secret := d.Get("client_secret").(string)
+	secret, changed, err := resolveWriteOnlySecret(d, "client_secret", "client_secret_wo")
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	if changed {
 		req.ClientSecret = &secret
 	}
 

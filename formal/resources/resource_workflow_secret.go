@@ -3,13 +3,11 @@ package resource
 import (
 	"context"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -52,26 +50,25 @@ func ResourceWorkflowSecret() *schema.Resource {
 				ValidateFunc: validation.StringMatch(regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`), "must start with a letter or underscore, contain only letters, digits and underscores, and be at most 128 characters"),
 			},
 			"value": {
-				Description:  "The value of the secret. The API never returns it, so it is not read back. Prefer `value_wo` to keep the secret out of Terraform state.",
-				Type:         schema.TypeString,
-				Optional:     true,
-				Sensitive:    true,
-				ValidateFunc: validation.StringIsNotEmpty,
-				ExactlyOneOf: []string{"value", "value_wo"},
+				Description:   "The value of the secret. The API never returns it, so it is not read back. Prefer `value_wo` to keep the secret out of Terraform state.",
+				Type:          schema.TypeString,
+				Optional:      true,
+				Sensitive:     true,
+				ValidateFunc:  validation.StringIsNotEmpty,
+				ConflictsWith: []string{"value_wo"},
 			},
 			"value_wo": {
-				Description:  "Write-only value of the secret. This value is not stored in Terraform state, so it must stay in the configuration. Requires Terraform 1.11+ and `value_wo_version`.",
-				Type:         schema.TypeString,
-				Optional:     true,
-				WriteOnly:    true,
-				ExactlyOneOf: []string{"value", "value_wo"},
-				RequiredWith: []string{"value_wo_version"},
+				Description:   "Write-only value of the secret. This value is not stored in Terraform state, and is only needed when `value_wo_version` changes. Requires Terraform 1.11+ and `value_wo_version`.",
+				Type:          schema.TypeString,
+				Optional:      true,
+				WriteOnly:     true,
+				ConflictsWith: []string{"value"},
+				RequiredWith:  []string{"value_wo_version"},
 			},
 			"value_wo_version": {
-				Description:  "Version trigger for `value_wo`. Increment this value to update the secret.",
-				Type:         schema.TypeInt,
-				Optional:     true,
-				RequiredWith: []string{"value_wo"},
+				Description: "Version trigger for `value_wo`. Increment this value, with `value_wo` set, to update the secret.",
+				Type:        schema.TypeInt,
+				Optional:    true,
 			},
 			"created_at": {
 				Description: "When the workflow secret was created.",
@@ -87,35 +84,15 @@ func ResourceWorkflowSecret() *schema.Resource {
 	}
 }
 
-// writeOnlyWorkflowSecretValue reads value_wo from the raw configuration,
-// since write-only values are absent from state.
-func writeOnlyWorkflowSecretValue(d *schema.ResourceData) (string, bool, error) {
-	if d.GetRawConfig().IsNull() {
-		return "", false, nil
-	}
-	value, diags := d.GetRawConfigAt(cty.GetAttrPath("value_wo"))
-	if diags.HasError() {
-		return "", false, fmt.Errorf("failed to get value_wo: %v", diags)
-	}
-	if value.IsNull() {
-		return "", false, nil
-	}
-	if !value.IsKnown() || value.Type() != cty.String {
-		return "", false, errors.New("value_wo must be a known string")
-	}
-	return value.AsString(), true, nil
-}
-
 func resourceWorkflowSecretCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	c := meta.(*clients.Clients)
 
-	value := d.Get("value").(string)
-	writeOnlyValue, configured, err := writeOnlyWorkflowSecretValue(d)
+	value, _, err := resolveWriteOnlySecret(d, "value", "value_wo")
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	if configured {
-		value = writeOnlyValue
+	if value == "" {
+		return diag.Errorf("one of value or value_wo must be set")
 	}
 
 	res, err := c.Grpc.Sdk.WorkflowServiceClient.CreateWorkflowSecret(ctx, &corev1.CreateWorkflowSecretRequest{
@@ -150,21 +127,15 @@ func resourceWorkflowSecretRead(ctx context.Context, d *schema.ResourceData, met
 func resourceWorkflowSecretUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	c := meta.(*clients.Clients)
 
-	var value string
-	switch {
-	case d.HasChange("value_wo_version"):
-		writeOnlyValue, configured, err := writeOnlyWorkflowSecretValue(d)
-		if err != nil {
-			return diag.FromErr(err)
-		}
-		if !configured {
-			return diag.Errorf("value_wo_version requires value_wo")
-		}
-		value = writeOnlyValue
-	case d.HasChange("value"):
-		value = d.Get("value").(string)
-	default:
+	value, changed, err := resolveWriteOnlySecret(d, "value", "value_wo")
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	if !changed {
 		return nil
+	}
+	if value == "" {
+		return diag.Errorf("one of value or value_wo must be set")
 	}
 
 	res, err := c.Grpc.Sdk.WorkflowServiceClient.UpdateWorkflowSecret(ctx, &corev1.UpdateWorkflowSecretRequest{
