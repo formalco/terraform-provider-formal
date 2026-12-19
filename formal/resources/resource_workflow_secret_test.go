@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/formalco/terraform-provider-formal/formal/api"
+	"github.com/formalco/terraform-provider-formal/formal/clients"
 	formal "github.com/formalco/go-sdk/v3"
 	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 	"github.com/formalco/go-sdk/v3/core/v1/corev1connect"
-	"github.com/formalco/terraform-provider-formal/formal/api"
-	"github.com/formalco/terraform-provider-formal/formal/clients"
 )
 
 type workflowSecretTestServer struct {

@@ -143,6 +143,18 @@ func buildNativeUserV3Credentials(variant string, block map[string]any) (*corev1
 			},
 		}}, nil
 
+	case "aws_access_key":
+		secret, err := expandSecretValue(block, "secret_access_key")
+		if err != nil {
+			return nil, fmt.Errorf("aws_access_key: %w", err)
+		}
+		return &corev1.NativeUserV3Credentials{Value: &corev1.NativeUserV3Credentials_AwsAccessKey{
+			AwsAccessKey: &corev1.AWSAccessKeyNativeUserV3{
+				AccessKeyId:     blockString(block, "access_key_id"),
+				SecretAccessKey: secret,
+			},
+		}}, nil
+
 	case "gcp_iam":
 		return &corev1.NativeUserV3Credentials{Value: &corev1.NativeUserV3Credentials_GcpIam{
 			GcpIam: &corev1.GCPIAMNativeUserV3{Username: blockString(block, "username")},
@@ -371,6 +383,12 @@ func describeNativeUserV3Credentials(priorSecret priorSecretLookup, credentials 
 		return "aws_iam_role", map[string]any{
 			"username": value.AwsIamRole.GetUsername(),
 			"role":     value.AwsIamRole.GetRole(),
+		}, nil
+
+	case *corev1.NativeUserV3Credentials_AwsAccessKey:
+		return "aws_access_key", map[string]any{
+			"access_key_id":     value.AwsAccessKey.GetAccessKeyId(),
+			"secret_access_key": flattenSecretValue(priorSecret, "aws_access_key.0.secret_access_key", value.AwsAccessKey.GetSecretAccessKey()),
 		}, nil
 
 	case *corev1.NativeUserV3Credentials_GcpIam:

@@ -89,3 +89,24 @@ func TestValidateOIDCProviderAudience(t *testing.T) {
 		require.NotEmpty(t, errs, invalid)
 	}
 }
+
+func TestSubjectExpressionIgnoresSurroundingWhitespace(t *testing.T) {
+	t.Parallel()
+	field := ResourceIntegrationOIDC().Schema["subject_expression"]
+	_, errs := field.ValidateFunc("claims.sub\n", "subject_expression")
+	require.Empty(t, errs)
+	require.True(t, field.DiffSuppressFunc("subject_expression", "claims.sub", "claims.sub\n", nil))
+	require.False(t, field.DiffSuppressFunc("subject_expression", "claims.sub", "claims.email", nil))
+}
+
+func TestValidateOIDCTrimmedString(t *testing.T) {
+	t.Parallel()
+	for _, valid := range []string{"claims.sub", "system:serviceaccount:formal:ci", `claims.a + ":" + claims.b`} {
+		_, errs := validateOIDCTrimmedString(valid, "subject")
+		require.Empty(t, errs, valid)
+	}
+	for _, invalid := range []string{"", "   ", " claims.sub", "claims.sub ", "\tclaims.sub\n"} {
+		_, errs := validateOIDCTrimmedString(invalid, "subject")
+		require.NotEmpty(t, errs, invalid)
+	}
+}

@@ -216,6 +216,7 @@ resource "formal_native_user_v3" "linked_account" {
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
+- `aws_access_key` (Block List, Max: 1) Static AWS-style access keys for S3 authentication. (see [below for nested schema](#nestedblock--aws_access_key))
 - `aws_iam` (Block List, Max: 1) AWS IAM authentication. (see [below for nested schema](#nestedblock--aws_iam))
 - `aws_iam_role` (Block List, Max: 1) AWS IAM authentication using an assumed role. (see [below for nested schema](#nestedblock--aws_iam_role))
 - `azure_iam` (Block List, Max: 1) Azure IAM authentication. (see [below for nested schema](#nestedblock--azure_iam))
@@ -241,6 +242,65 @@ resource "formal_native_user_v3" "linked_account" {
 - `created_at` (String) Creation time of the Native User.
 - `id` (String) The ID of the Native User.
 - `updated_at` (String) Last update time of the Native User.
+
+<a id="nestedblock--aws_access_key"></a>
+### Nested Schema for `aws_access_key`
+
+Required:
+
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
+- `access_key_id` (String) The access key ID.
+- `secret_access_key` (Block List, Min: 1, Max: 1) The secret access key. Set exactly one of `literal`, `literal_wo`, `environment_variable` or `secret_manager`. (see [below for nested schema](#nestedblock--aws_access_key--secret_access_key))
+
+<a id="nestedblock--aws_access_key--secret_access_key"></a>
+### Nested Schema for `aws_access_key.secret_access_key`
+
+Optional:
+
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
+- `environment_variable` (String) The name of an environment variable the connector reads the secret from.
+- `literal` (String, Sensitive) The secret value itself. Stored in Terraform state; prefer `literal_wo` or `environment_variable` where possible.
+- `literal_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only secret value. This value is not stored in Terraform state, so it must stay in the configuration: any later change to this credential resends it. Requires Terraform 1.11+ and `literal_wo_version`.
+- `literal_wo_version` (Number) Version trigger for `literal_wo`. Increment this value to update the secret.
+- `secret_manager` (Block List, Max: 1) A secret held in a cloud secret manager, fetched by the connector using its own cloud identity. (see [below for nested schema](#nestedblock--aws_access_key--secret_access_key--secret_manager))
+
+<a id="nestedblock--aws_access_key--secret_access_key--secret_manager"></a>
+### Nested Schema for `aws_access_key.secret_access_key.secret_manager`
+
+Optional:
+
+- `aws_secret` (Block List, Max: 1) An AWS Secrets Manager secret. Set exactly one of `aws_secret`, `gcp_secret` or `azure_secret`. (see [below for nested schema](#nestedblock--aws_access_key--secret_access_key--secret_manager--aws_secret))
+- `azure_secret` (Block List, Max: 1) An Azure Key Vault secret. Set exactly one of `aws_secret`, `gcp_secret` or `azure_secret`. (see [below for nested schema](#nestedblock--aws_access_key--secret_access_key--secret_manager--azure_secret))
+- `gcp_secret` (Block List, Max: 1) A GCP Secret Manager secret version. Set exactly one of `aws_secret`, `gcp_secret` or `azure_secret`. (see [below for nested schema](#nestedblock--aws_access_key--secret_access_key--secret_manager--gcp_secret))
+
+<a id="nestedblock--aws_access_key--secret_access_key--secret_manager--aws_secret"></a>
+### Nested Schema for `aws_access_key.secret_access_key.secret_manager.aws_secret`
+
+Required:
+
+- `arn` (String) The ARN of the secret. Use the extended form `<arn>:<json-key>:<version-stage>:<version-id>`, as in ECS task definitions, to select a JSON key or a version.
+
+
+<a id="nestedblock--aws_access_key--secret_access_key--secret_manager--azure_secret"></a>
+### Nested Schema for `aws_access_key.secret_access_key.secret_manager.azure_secret`
+
+Required:
+
+- `url` (String) The secret identifier, as `https://<vault-name>.vault.azure.net/secrets/<name>[/<version>]`. Omitting the version reads the latest version.
+
+
+<a id="nestedblock--aws_access_key--secret_access_key--secret_manager--gcp_secret"></a>
+### Nested Schema for `aws_access_key.secret_access_key.secret_manager.gcp_secret`
+
+Required:
+
+- `name` (String) The resource name of the secret version, as `projects/*/secrets/*/versions/*` or `projects/*/locations/*/secrets/*/versions/*`.
+
+
+
+
 
 <a id="nestedblock--aws_iam"></a>
 ### Nested Schema for `aws_iam`

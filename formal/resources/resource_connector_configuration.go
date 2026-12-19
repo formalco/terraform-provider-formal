@@ -13,8 +13,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 	"github.com/formalco/terraform-provider-formal/formal/clients"
+	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 )
 
 func ResourceConnectorConfiguration() *schema.Resource {

@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 	"github.com/formalco/terraform-provider-formal/formal/clients"
+	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 )
 
 func ResourceOrgTheme() *schema.Resource {

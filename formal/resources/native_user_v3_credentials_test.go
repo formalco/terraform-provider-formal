@@ -101,6 +101,15 @@ func TestBuildNativeUserV3CredentialsCoversEveryVariant(t *testing.T) {
 			},
 		},
 		{
+			variant: "aws_access_key",
+			block:   map[string]any{"access_key_id": "test-key", "secret_access_key": literalSecret("test-secret")},
+			assert: func(t *testing.T, credentials *corev1.NativeUserV3Credentials) {
+				key := credentials.GetAwsAccessKey()
+				require.Equal(t, "test-key", key.GetAccessKeyId())
+				require.Equal(t, "test-secret", key.GetSecretAccessKey().GetLiteral())
+			},
+		},
+		{
 			variant: "gcp_iam",
 			block:   map[string]any{"username": "gcp_user"},
 			assert: func(t *testing.T, credentials *corev1.NativeUserV3Credentials) {

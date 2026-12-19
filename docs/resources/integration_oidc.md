@@ -3,12 +3,12 @@
 page_title: "formal_integration_oidc Resource - terraform-provider-formal"
 subcategory: ""
 description: |-
-  Registers an OIDC trust configuration used to authenticate externally signed JWTs to the Formal control plane as a machine user.
+  Registers an OIDC trust configuration used to authenticate externally signed JWTs to the Formal control plane as a machine user. Set machine_user_id to map every accepted token to one machine user, or subject_expression to map subjects to machine users with formal_integration_oidc_binding.
 ---
 
 # formal_integration_oidc (Resource)
 
-Registers an OIDC trust configuration used to authenticate externally signed JWTs to the Formal control plane as a machine user.
+Registers an OIDC trust configuration used to authenticate externally signed JWTs to the Formal control plane as a machine user. Set `machine_user_id` to map every accepted token to one machine user, or `subject_expression` to map subjects to machine users with `formal_integration_oidc_binding`.
 
 
 
@@ -18,16 +18,17 @@ Registers an OIDC trust configuration used to authenticate externally signed JWT
 ### Required
 
 - `issuer` (String) OIDC issuer URL. Must be absolute HTTPS (path preserved). In local `ENV=dev`, the configured fake OIDC provider origin may use HTTP.
-- `machine_user_id` (String) ID of the Formal machine user that authenticated OIDC tokens map to.
 - `name` (String) Friendly name for the OIDC integration. Must be unique within the organization.
 
 ### Optional
 
 - `claim_condition` (String) CEL expression evaluated against verified token claims. Must return a boolean. Defaults to `true`. When selecting the integration with `X-Formal-OIDC-Integration-Id`, this condition must validate the provider's identity claims (e.g. the Modal workspace or Spacelift stack), since provider audiences can be shared across that provider's customers; it must also validate the audience when `provider_audience` is unset.
-- `end_user_email_expression` (String) Optional CEL expression over verified token claims that must evaluate to a string email. When set, federation mint resolves a Formal human by case-insensitive email. Leave unset for machine-only trusts. Examples: `claims.owner_email` (Cursor); `claims.sub.split('/').last()` (AWSReservedSSO session name when the session name is an email).
+- `end_user_email_expression` (String) Optional CEL expression over verified token claims that must evaluate to a string email. When set, federation mint resolves a Formal human by case-insensitive email. Leave unset for machine-only trusts. Examples: `claims.owner_email` (Cursor); `claims.sub.split('/').last()` (AWSReservedSSO session name when the session name is an email). Conflicts with `subject_expression`: subject-mapped integrations set it on each `formal_integration_oidc_binding`.
 - `jwks_uri` (String) Optional JWKS URI. When unset, Formal uses OIDC Discovery from the issuer. Must be absolute HTTPS when set.
+- `machine_user_id` (String) ID of the Formal machine user that every authenticated OIDC token maps to. Conflicts with `subject_expression`.
 - `provider_audience` (String) Audience that the provider's tokens carry when they select this integration with the `X-Formal-OIDC-Integration-Id` header, for providers that cannot set the audience to `audience` (e.g. `oidc.modal.com`, or `<account>.app.spacelift.io` for Spacelift). When set, Formal rejects header-selected tokens whose `aud` does not match. Must not start with `oidc.formal.ai/`. When unset, Formal does not check the audience of header-selected tokens; a future release will require it for header selection. Removing it from the configuration clears it.
 - `status` (String) Integration status. Accepted values are `active` and `draft`. Draft disables authentication.
+- `subject_expression` (String) CEL expression over verified token claims that must evaluate to a string. Its result must exactly match the `subject` of a `formal_integration_oidc_binding`, which selects the machine user. Example: `claims.sub`. Conflicts with `machine_user_id`.
 
 ### Read-Only
 

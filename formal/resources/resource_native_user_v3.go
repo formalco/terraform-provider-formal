@@ -14,8 +14,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	"github.com/samber/lo"
 
-	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 	"github.com/formalco/terraform-provider-formal/formal/clients"
+	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 )
 
 // nativeUserV3RedactedSecret is the placeholder the API returns in place of a
@@ -44,6 +44,7 @@ var nativeUserV3CredentialBlocks = []string{
 	"linked_http_bearer",
 	"passthrough",
 	"http",
+	"aws_access_key",
 }
 
 var nativeUserV3TypeNames = []string{
@@ -135,6 +136,13 @@ func nativeUserV3Schema() map[string]*schema.Schema {
 			map[string]*schema.Schema{
 				"username": requiredString("The database username mapped to the IAM identity."),
 				"role":     requiredString("The ARN of the role to assume."),
+			},
+		),
+		"aws_access_key": credentialBlock(
+			"Static AWS-style access keys for S3 authentication.",
+			map[string]*schema.Schema{
+				"access_key_id":     requiredString("The access key ID."),
+				"secret_access_key": secretBlock("The secret access key."),
 			},
 		),
 		"gcp_iam": credentialBlock(

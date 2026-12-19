@@ -3,7 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "api",
     srcs = ["client.go"],
-    importpath = "github.com/formalco/monorepo/terraform-provider-formal/formal/api",
+    importpath = "github.com/formalco/monorepo/public/terraform-provider-formal/formal/api",
     visibility = ["//visibility:public"],
     deps = ["//sdk/go"],
 )

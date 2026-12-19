@@ -14,15 +14,15 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 
-	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 	"github.com/formalco/terraform-provider-formal/formal/clients"
+	corev1 "github.com/formalco/go-sdk/v3/core/v1"
 )
 
 const oidcAudiencePrefix = "oidc.formal.ai/"
 
 func ResourceIntegrationOIDC() *schema.Resource {
 	return &schema.Resource{
-		Description: "Registers an OIDC trust configuration used to authenticate externally signed JWTs to the Formal control plane as a machine user.",
+		Description: "Registers an OIDC trust configuration used to authenticate externally signed JWTs to the Formal control plane as a machine user. Set `machine_user_id` to map every accepted token to one machine user, or `subject_expression` to map subjects to machine users with `formal_integration_oidc_binding`.",
 
 		CreateContext: resourceIntegrationOIDCCreate,
 		ReadContext:   resourceIntegrationOIDCRead,
@@ -61,9 +61,21 @@ func ResourceIntegrationOIDC() *schema.Resource {
 				ValidateFunc: validateOIDCJWKSURI,
 			},
 			"machine_user_id": {
-				Description: "ID of the Formal machine user that authenticated OIDC tokens map to.",
-				Type:        schema.TypeString,
-				Required:    true,
+				Description:  "ID of the Formal machine user that every authenticated OIDC token maps to. Conflicts with `subject_expression`.",
+				Type:         schema.TypeString,
+				Optional:     true,
+				ExactlyOneOf: []string{"machine_user_id", "subject_expression"},
+			},
+			"subject_expression": {
+				Description:  "CEL expression over verified token claims that must evaluate to a string. Its result must exactly match the `subject` of a `formal_integration_oidc_binding`, which selects the machine user. Example: `claims.sub`. Conflicts with `machine_user_id`.",
+				Type:         schema.TypeString,
+				Optional:     true,
+				ExactlyOneOf: []string{"machine_user_id", "subject_expression"},
+				ValidateFunc: validation.StringIsNotWhiteSpace,
+				// The API stores the expression trimmed, and heredocs end with a newline.
+				DiffSuppressFunc: func(_, oldValue, newValue string, _ *schema.ResourceData) bool {
+					return strings.TrimSpace(oldValue) == strings.TrimSpace(newValue)
+				},
 			},
 			"claim_condition": {
 				Description: "CEL expression evaluated against verified token claims. Must return a boolean. Defaults to `true`. When selecting the integration with `X-Formal-OIDC-Integration-Id`, this condition must validate the provider's identity claims (e.g. the Modal workspace or Spacelift stack), since provider audiences can be shared across that provider's customers; it must also validate the audience when `provider_audience` is unset.",
@@ -72,9 +84,10 @@ func ResourceIntegrationOIDC() *schema.Resource {
 				Default:     "true",
 			},
 			"end_user_email_expression": {
-				Description: "Optional CEL expression over verified token claims that must evaluate to a string email. When set, federation mint resolves a Formal human by case-insensitive email. Leave unset for machine-only trusts. Examples: `claims.owner_email` (Cursor); `claims.sub.split('/').last()` (AWSReservedSSO session name when the session name is an email).",
-				Type:        schema.TypeString,
-				Optional:    true,
+				Description:   "Optional CEL expression over verified token claims that must evaluate to a string email. When set, federation mint resolves a Formal human by case-insensitive email. Leave unset for machine-only trusts. Examples: `claims.owner_email` (Cursor); `claims.sub.split('/').last()` (AWSReservedSSO session name when the session name is an email). Conflicts with `subject_expression`: subject-mapped integrations set it on each `formal_integration_oidc_binding`.",
+				Type:          schema.TypeString,
+				Optional:      true,
+				ConflictsWith: []string{"subject_expression"},
 			},
 			"provider_audience": {
 				Description:  "Audience that the provider's tokens carry when they select this integration with the `X-Formal-OIDC-Integration-Id` header, for providers that cannot set the audience to `audience` (e.g. `oidc.modal.com`, or `<account>.app.spacelift.io` for Spacelift). When set, Formal rejects header-selected tokens whose `aud` does not match. Must not start with `oidc.formal.ai/`. When unset, Formal does not check the audience of header-selected tokens; a future release will require it for header selection. Removing it from the configuration clears it.",
@@ -180,6 +193,18 @@ func validateOIDCProviderAudience(v any, key string) (warns []string, errs []err
 	return warns, errs
 }
 
+func validateOIDCTrimmedString(v any, key string) (warns []string, errs []error) {
+	raw, ok := v.(string)
+	if !ok || strings.TrimSpace(raw) == "" {
+		errs = append(errs, fmt.Errorf("%q must be a non-empty string", key))
+		return warns, errs
+	}
+	if strings.TrimSpace(raw) != raw {
+		errs = append(errs, fmt.Errorf("%q must not have leading or trailing whitespace", key))
+	}
+	return warns, errs
+}
+
 func oidcAudience(id string) string {
 	return oidcAudiencePrefix + id
 }
@@ -205,6 +230,10 @@ func resourceIntegrationOIDCCreate(ctx context.Context, d *schema.ResourceData, 
 	if v, ok := d.GetOk("provider_audience"); ok {
 		providerAudience := v.(string)
 		req.ProviderAudience = &providerAudience
+	}
+	if v, ok := d.GetOk("subject_expression"); ok {
+		expr := v.(string)
+		req.SubjectExpression = &expr
 	}
 
 	res, err := c.Grpc.Sdk.IntegrationOIDCServiceClient.CreateIntegrationOIDC(ctx, req)
@@ -257,6 +286,10 @@ func resourceIntegrationOIDCUpdate(ctx context.Context, d *schema.ResourceData, 
 		providerAudience := d.Get("provider_audience").(string)
 		integration.ProviderAudience = &providerAudience
 	}
+	if v, ok := d.GetOk("subject_expression"); ok {
+		expr := v.(string)
+		integration.SubjectExpression = &expr
+	}
 
 	_, err := c.Grpc.Sdk.IntegrationOIDCServiceClient.UpdateIntegrationOIDC(ctx, &corev1.UpdateIntegrationOIDCRequest{
 		Integration: integration,
@@ -298,6 +331,7 @@ func flattenIntegrationOIDC(d *schema.ResourceData, integration *corev1.Integrat
 		d.Set("end_user_email_expression", nil)
 	}
 	d.Set("provider_audience", integration.GetProviderAudience())
+	d.Set("subject_expression", integration.GetSubjectExpression())
 	if integration.CreatedAt != nil {
 		d.Set("created_at", integration.CreatedAt.AsTime().UTC().Format(time.RFC3339))
 	}
