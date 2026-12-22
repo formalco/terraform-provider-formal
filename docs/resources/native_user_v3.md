@@ -223,7 +223,7 @@ resource "formal_native_user_v3" "linked_account" {
 - `basic` (Block List, Max: 1) Username and password authentication, for example Postgres or MySQL. (see [below for nested schema](#nestedblock--basic))
 - `gcp_iam` (Block List, Max: 1) GCP IAM authentication. (see [below for nested schema](#nestedblock--gcp_iam))
 - `hook` (Block List, Max: 1) Credentials resolved on the connector by running a hook. (see [below for nested schema](#nestedblock--hook))
-- `http` (Block List, Max: 1) HTTP authentication injecting one or more headers, query parameters, JSON body paths, or form-encoded body fields. Body targets overwrite only values the client already sent. (see [below for nested schema](#nestedblock--http))
+- `http` (Block List, Max: 1) HTTP authentication injecting one or more headers, query parameters, JSON body paths, form-encoded body fields, or URL path placeholders. Body targets overwrite only values the client already sent. (see [below for nested schema](#nestedblock--http))
 - `http_api_key_header` (Block List, Max: 1) HTTP API key authentication, sent as a header. (see [below for nested schema](#nestedblock--http_api_key_header))
 - `http_api_key_query` (Block List, Max: 1) HTTP API key authentication, sent as a query parameter. (see [below for nested schema](#nestedblock--http_api_key_query))
 - `http_basic` (Block List, Max: 1) HTTP Basic authentication, injected on a named header. (see [below for nested schema](#nestedblock--http_basic))
@@ -454,7 +454,7 @@ Optional:
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
-- `field` (Block List) A credential field to inject. Set exactly one of `header`, `query_param`, `json_path`, or `form_field`. (see [below for nested schema](#nestedblock--http--field))
+- `field` (Block List) A credential field to inject. Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`. (see [below for nested schema](#nestedblock--http--field))
 
 <a id="nestedblock--http--field"></a>
 ### Nested Schema for `http.field`
@@ -463,10 +463,11 @@ Optional:
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
-- `form_field` (Block List, Max: 1) Overwrite a field in an `application/x-www-form-urlencoded` request body when the client already sent that field. Set exactly one of `header`, `query_param`, `json_path`, or `form_field`. (see [below for nested schema](#nestedblock--http--field--form_field))
-- `header` (Block List, Max: 1) Inject the secret as an HTTP request header. Set exactly one of `header`, `query_param`, `json_path`, or `form_field`. (see [below for nested schema](#nestedblock--http--field--header))
-- `json_path` (Block List, Max: 1) Overwrite every match of an RFC 9535 JSONPath in a JSON request body. Leaves the body unchanged when nothing matches. Set exactly one of `header`, `query_param`, `json_path`, or `form_field`. (see [below for nested schema](#nestedblock--http--field--json_path))
-- `query_param` (Block List, Max: 1) Inject the secret as an HTTP query parameter. Set exactly one of `header`, `query_param`, `json_path`, or `form_field`. (see [below for nested schema](#nestedblock--http--field--query_param))
+- `form_field` (Block List, Max: 1) Overwrite a field in an `application/x-www-form-urlencoded` request body when the client already sent that field. Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`. (see [below for nested schema](#nestedblock--http--field--form_field))
+- `header` (Block List, Max: 1) Inject the secret as an HTTP request header. Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`. (see [below for nested schema](#nestedblock--http--field--header))
+- `json_path` (Block List, Max: 1) Overwrite every match of an RFC 9535 JSONPath in a JSON request body. Leaves the body unchanged when nothing matches. Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`. (see [below for nested schema](#nestedblock--http--field--json_path))
+- `path` (Block List, Max: 1) Replace URL path segments that exactly match `segment`. Audit logs keep the client's original URL. Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`. (see [below for nested schema](#nestedblock--http--field--path))
+- `query_param` (Block List, Max: 1) Inject the secret as an HTTP query parameter. Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`. (see [below for nested schema](#nestedblock--http--field--query_param))
 
 <a id="nestedblock--http--field--form_field"></a>
 ### Nested Schema for `http.field.form_field`
@@ -636,6 +637,65 @@ Required:
 
 <a id="nestedblock--http--field--json_path--value--secret_manager--gcp_secret"></a>
 ### Nested Schema for `http.field.json_path.value.secret_manager.gcp_secret`
+
+Required:
+
+- `name` (String) The resource name of the secret version, as `projects/*/secrets/*/versions/*` or `projects/*/locations/*/secrets/*/versions/*`.
+
+
+
+
+
+<a id="nestedblock--http--field--path"></a>
+### Nested Schema for `http.field.path`
+
+Required:
+
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
+- `segment` (String) The exact URL path segment to replace, for example `{bot_token}`.
+- `value` (Block List, Min: 1, Max: 1) The replacement value to write for matching path segments. Set exactly one of `literal`, `literal_wo`, `environment_variable` or `secret_manager`. (see [below for nested schema](#nestedblock--http--field--path--value))
+
+<a id="nestedblock--http--field--path--value"></a>
+### Nested Schema for `http.field.path.value`
+
+Optional:
+
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
+- `environment_variable` (String) The name of an environment variable the connector reads the secret from.
+- `literal` (String, Sensitive) The secret value itself. Stored in Terraform state; prefer `literal_wo` or `environment_variable` where possible.
+- `literal_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only secret value. This value is not stored in Terraform state, so it must stay in the configuration: any later change to this credential resends it. Requires Terraform 1.11+ and `literal_wo_version`.
+- `literal_wo_version` (Number) Version trigger for `literal_wo`. Increment this value to update the secret.
+- `secret_manager` (Block List, Max: 1) A secret held in a cloud secret manager, fetched by the connector using its own cloud identity. (see [below for nested schema](#nestedblock--http--field--path--value--secret_manager))
+
+<a id="nestedblock--http--field--path--value--secret_manager"></a>
+### Nested Schema for `http.field.path.value.secret_manager`
+
+Optional:
+
+- `aws_secret` (Block List, Max: 1) An AWS Secrets Manager secret. Set exactly one of `aws_secret`, `gcp_secret` or `azure_secret`. (see [below for nested schema](#nestedblock--http--field--path--value--secret_manager--aws_secret))
+- `azure_secret` (Block List, Max: 1) An Azure Key Vault secret. Set exactly one of `aws_secret`, `gcp_secret` or `azure_secret`. (see [below for nested schema](#nestedblock--http--field--path--value--secret_manager--azure_secret))
+- `gcp_secret` (Block List, Max: 1) A GCP Secret Manager secret version. Set exactly one of `aws_secret`, `gcp_secret` or `azure_secret`. (see [below for nested schema](#nestedblock--http--field--path--value--secret_manager--gcp_secret))
+
+<a id="nestedblock--http--field--path--value--secret_manager--aws_secret"></a>
+### Nested Schema for `http.field.path.value.secret_manager.aws_secret`
+
+Required:
+
+- `arn` (String) The ARN of the secret. Use the extended form `<arn>:<json-key>:<version-stage>:<version-id>`, as in ECS task definitions, to select a JSON key or a version.
+
+
+<a id="nestedblock--http--field--path--value--secret_manager--azure_secret"></a>
+### Nested Schema for `http.field.path.value.secret_manager.azure_secret`
+
+Required:
+
+- `url` (String) The secret identifier, as `https://<vault-name>.vault.azure.net/secrets/<name>[/<version>]`. Omitting the version reads the latest version.
+
+
+<a id="nestedblock--http--field--path--value--secret_manager--gcp_secret"></a>
+### Nested Schema for `http.field.path.value.secret_manager.gcp_secret`
 
 Required:
 

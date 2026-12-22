@@ -14,8 +14,8 @@ go_library(
     importpath = "github.com/formalco/monorepo/public/terraform-provider-formal/formal/datasources",
     visibility = ["//visibility:public"],
     deps = [
+        "//public/sdk/go/core/v1:core",
         "//public/terraform-provider-formal/formal/clients",
-        "//sdk/go/core/v1:core",
         "@com_connectrpc_connect//:connect",
         "@com_github_hashicorp_terraform_plugin_sdk_v2//diag",
         "@com_github_hashicorp_terraform_plugin_sdk_v2//helper/schema",
@@ -33,7 +33,7 @@ go_test(
     ],
     embed = [":datasources"],
     deps = [
-        "//sdk/go/core/v1:core",
+        "//public/sdk/go/core/v1:core",
         "@com_github_hashicorp_terraform_plugin_sdk_v2//helper/schema",
         "@com_github_stretchr_testify//require",
     ],

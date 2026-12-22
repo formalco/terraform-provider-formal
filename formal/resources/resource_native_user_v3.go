@@ -14,8 +14,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	"github.com/samber/lo"
 
-	"github.com/formalco/terraform-provider-formal/formal/clients"
 	corev1 "github.com/formalco/go-sdk/v3/core/v1"
+	"github.com/formalco/terraform-provider-formal/formal/clients"
 )
 
 // nativeUserV3RedactedSecret is the placeholder the API returns in place of a
@@ -294,10 +294,10 @@ func nativeUserV3Schema() map[string]*schema.Schema {
 			map[string]*schema.Schema{},
 		),
 		"http": credentialBlock(
-			"HTTP authentication injecting one or more headers, query parameters, JSON body paths, or form-encoded body fields. Body targets overwrite only values the client already sent.",
+			"HTTP authentication injecting one or more headers, query parameters, JSON body paths, form-encoded body fields, or URL path placeholders. Body targets overwrite only values the client already sent.",
 			map[string]*schema.Schema{
 				"field": {
-					Description: "A credential field to inject. Set exactly one of `header`, `query_param`, `json_path`, or `form_field`.",
+					Description: "A credential field to inject. Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`.",
 					Type:        schema.TypeList,
 					Optional:    true,
 					Elem: &schema.Resource{
@@ -333,12 +333,17 @@ func httpCredentialFieldSchema() map[string]*schema.Schema {
 			"The form field name, for example `client_secret`.",
 			"The value to write for the form field.",
 		),
+		"path": httpPathTargetBlock(
+			"Replace URL path segments that exactly match `segment`. Audit logs keep the client's original URL.",
+			"The exact URL path segment to replace, for example `{bot_token}`.",
+			"The replacement value to write for matching path segments.",
+		),
 	}
 }
 
 func httpCredentialTargetBlock(description, keyDescription, valueDescription string) *schema.Schema {
 	return &schema.Schema{
-		Description: description + " Set exactly one of `header`, `query_param`, `json_path`, or `form_field`.",
+		Description: description + " Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`.",
 		Type:        schema.TypeList,
 		Optional:    true,
 		MaxItems:    1,
@@ -346,6 +351,21 @@ func httpCredentialTargetBlock(description, keyDescription, valueDescription str
 			Schema: map[string]*schema.Schema{
 				"key":   requiredString(keyDescription),
 				"value": secretBlock(valueDescription),
+			},
+		},
+	}
+}
+
+func httpPathTargetBlock(description, segmentDescription, valueDescription string) *schema.Schema {
+	return &schema.Schema{
+		Description: description + " Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`.",
+		Type:        schema.TypeList,
+		Optional:    true,
+		MaxItems:    1,
+		Elem: &schema.Resource{
+			Schema: map[string]*schema.Schema{
+				"segment": requiredString(segmentDescription),
+				"value":   secretBlock(valueDescription),
 			},
 		},
 	}

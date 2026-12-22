@@ -10,11 +10,11 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 
+	formal "github.com/formalco/go-sdk/v3"
 	"github.com/formalco/terraform-provider-formal/formal/api"
 	"github.com/formalco/terraform-provider-formal/formal/clients"
 	"github.com/formalco/terraform-provider-formal/formal/datasources"
 	resource "github.com/formalco/terraform-provider-formal/formal/resources"
-	formal "github.com/formalco/go-sdk/v3"
 )
 
 var oidcTokenSourceSchemaPaths = []string{"oidc.0.aws", "oidc.0.azure", "oidc.0.gcp", "oidc.0.env"}

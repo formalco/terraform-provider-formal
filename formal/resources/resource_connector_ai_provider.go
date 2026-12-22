@@ -10,8 +10,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 
-	"github.com/formalco/terraform-provider-formal/formal/clients"
 	corev1 "github.com/formalco/go-sdk/v3/core/v1"
+	"github.com/formalco/terraform-provider-formal/formal/clients"
 )
 
 var providerBlocks = []string{"formal_ai_satellite", "gemini", "google_vertex_ai", "anthropic", "aws_bedrock", "openai", "azure_ai"}

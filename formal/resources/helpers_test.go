@@ -10,9 +10,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/stretchr/testify/require"
 
+	formal "github.com/formalco/go-sdk/v3"
 	"github.com/formalco/terraform-provider-formal/formal/api"
 	"github.com/formalco/terraform-provider-formal/formal/clients"
-	formal "github.com/formalco/go-sdk/v3"
 )
 
 // newTestClients returns provider clients that send every API call to handler,

@@ -5,7 +5,7 @@ go_library(
     srcs = ["client.go"],
     importpath = "github.com/formalco/monorepo/public/terraform-provider-formal/formal/api",
     visibility = ["//visibility:public"],
-    deps = ["//sdk/go"],
+    deps = ["//public/sdk/go"],
 )
 
 go_test(
@@ -13,8 +13,8 @@ go_test(
     srcs = ["client_test.go"],
     embed = [":api"],
     deps = [
-        "//sdk/go",
-        "//sdk/go/core/v1:core",
+        "//public/sdk/go",
+        "//public/sdk/go/core/v1:core",
         "@com_github_stretchr_testify//require",
     ],
 )

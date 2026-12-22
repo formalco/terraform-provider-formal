@@ -21,6 +21,7 @@ var httpCredentialFieldTargets = []string{
 	"query_param",
 	"json_path",
 	"form_field",
+	"path",
 }
 
 func restoreWriteOnlySecrets(read rawConfigReader, variant string, block map[string]any) (map[string]any, error) {
@@ -627,9 +628,10 @@ func expandHTTPFields(block map[string]any) ([]*corev1.HTTPCredentialFieldV3, er
 		queryParam, hasQueryParam := singleBlock(field["query_param"])
 		jsonPath, hasJSONPath := singleBlock(field["json_path"])
 		formField, hasFormField := singleBlock(field["form_field"])
+		pathField, hasPathField := singleBlock(field["path"])
 
-		if lo.Count([]bool{hasHeader, hasQueryParam, hasJSONPath, hasFormField}, true) != 1 {
-			return nil, fmt.Errorf("field[%d]: set exactly one of header, query_param, json_path or form_field", i)
+		if lo.Count([]bool{hasHeader, hasQueryParam, hasJSONPath, hasFormField, hasPathField}, true) != 1 {
+			return nil, fmt.Errorf("field[%d]: set exactly one of header, query_param, json_path, form_field or path", i)
 		}
 
 		switch {
@@ -672,7 +674,7 @@ func expandHTTPFields(block map[string]any) ([]*corev1.HTTPCredentialFieldV3, er
 					},
 				},
 			})
-		default:
+		case hasFormField:
 			value, err := expandSecretValue(formField, "value")
 			if err != nil {
 				return nil, fmt.Errorf("field[%d].form_field: %w", i, err)
@@ -682,6 +684,19 @@ func expandHTTPFields(block map[string]any) ([]*corev1.HTTPCredentialFieldV3, er
 					FormField: &corev1.HTTPFormFieldV3{
 						Key:   blockString(formField, "key"),
 						Value: value,
+					},
+				},
+			})
+		default:
+			value, err := expandSecretValue(pathField, "value")
+			if err != nil {
+				return nil, fmt.Errorf("field[%d].path: %w", i, err)
+			}
+			fields = append(fields, &corev1.HTTPCredentialFieldV3{
+				Target: &corev1.HTTPCredentialFieldV3_Path{
+					Path: &corev1.HTTPPathFieldV3{
+						Segment: blockString(pathField, "segment"),
+						Value:   value,
 					},
 				},
 			})
@@ -697,6 +712,7 @@ func flattenHTTPFields(priorSecret priorSecretLookup, fields []*corev1.HTTPCrede
 			"query_param": []any{},
 			"json_path":   []any{},
 			"form_field":  []any{},
+			"path":        []any{},
 		}
 		switch target := field.GetTarget().(type) {
 		case *corev1.HTTPCredentialFieldV3_Header:
@@ -718,6 +734,11 @@ func flattenHTTPFields(priorSecret priorSecretLookup, fields []*corev1.HTTPCrede
 			item["form_field"] = []any{map[string]any{
 				"key":   target.FormField.GetKey(),
 				"value": flattenSecretValue(priorSecret, fmt.Sprintf("http.0.field.%d.form_field.0.value", i), target.FormField.GetValue()),
+			}}
+		case *corev1.HTTPCredentialFieldV3_Path:
+			item["path"] = []any{map[string]any{
+				"segment": target.Path.GetSegment(),
+				"value":   flattenSecretValue(priorSecret, fmt.Sprintf("http.0.field.%d.path.0.value", i), target.Path.GetValue()),
 			}}
 		}
 		return item

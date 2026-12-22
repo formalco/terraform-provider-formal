@@ -15,8 +15,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"github.com/formalco/terraform-provider-formal/formal/clients"
 	corev1 "github.com/formalco/go-sdk/v3/core/v1"
+	"github.com/formalco/terraform-provider-formal/formal/clients"
 )
 
 const logConfigurationEncryptionDeprecation = "Log configuration encryption is deprecated. Use formal_log_schema to encrypt log fields instead."

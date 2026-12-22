@@ -15,6 +15,13 @@ variable "formal_api_key" {
   sensitive   = true
 }
 
+variable "formal_security_key" {
+  type        = string
+  description = "Copy the Formal security key from the AWS cloud account after creating the integration."
+  sensitive   = true
+  default     = null
+}
+
 variable "aws_region" {
   type        = string
   description = "AWS region for the Cloud Integration."
@@ -49,8 +56,8 @@ resource "formal_integration_cloud" "aws" {
   }
 }
 
-# 3. Provision the Formal IAM role in your account via the CloudFormation stack
-#    Formal generated, driven entirely by the integration's computed attributes.
+# 3. First run terraform apply -target=formal_integration_cloud.aws.
+#    Set TF_VAR_formal_security_key from the Control Plane, then run terraform apply.
 resource "aws_cloudformation_stack" "formal" {
   name          = formal_integration_cloud.aws.aws_formal_stack_name
   template_body = formal_integration_cloud.aws.aws_template_body
@@ -58,6 +65,7 @@ resource "aws_cloudformation_stack" "formal" {
 
   parameters = {
     FormalIntegrationId         = formal_integration_cloud.aws.id
+    FormalSecurityKey           = var.formal_security_key
     FormalIAMRoleId             = formal_integration_cloud.aws.aws_formal_iam_role
     FormalSNSTopicARN           = formal_integration_cloud.aws.aws_formal_pingback_arn
     EnableRDSAutodiscovery      = formal_integration_cloud.aws.aws_enable_rds_autodiscovery

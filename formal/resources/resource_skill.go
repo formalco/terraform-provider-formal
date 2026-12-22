@@ -11,8 +11,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/formalco/terraform-provider-formal/formal/clients"
 	corev1 "github.com/formalco/go-sdk/v3/core/v1"
+	"github.com/formalco/terraform-provider-formal/formal/clients"
 )
 
 const skillListPageSize = 500

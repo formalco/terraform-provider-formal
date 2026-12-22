@@ -246,11 +246,12 @@ func TestBuildNativeUserV3CredentialsCoversEveryVariant(t *testing.T) {
 					map[string]any{"query_param": []any{map[string]any{"key": "api_key", "value": environmentSecret("API_KEY")}}},
 					map[string]any{"json_path": []any{map[string]any{"key": "$.auth.client_secret", "value": literalSecret("json")}}},
 					map[string]any{"form_field": []any{map[string]any{"key": "client_secret", "value": environmentSecret("CLIENT_SECRET")}}},
+					map[string]any{"path": []any{map[string]any{"segment": "{bot_token}", "value": environmentSecret("BOT_TOKEN")}}},
 				},
 			},
 			assert: func(t *testing.T, credentials *corev1.NativeUserV3Credentials) {
 				fields := credentials.GetHttp().GetFields()
-				require.Len(t, fields, 4)
+				require.Len(t, fields, 5)
 				require.Equal(t, "X-Api-Key", fields[0].GetHeader().GetKey())
 				require.Equal(t, "hdr", fields[0].GetHeader().GetValue().GetLiteral())
 				require.Equal(t, "api_key", fields[1].GetQueryParam().GetKey())
@@ -259,6 +260,8 @@ func TestBuildNativeUserV3CredentialsCoversEveryVariant(t *testing.T) {
 				require.Equal(t, "json", fields[2].GetJsonPath().GetValue().GetLiteral())
 				require.Equal(t, "client_secret", fields[3].GetFormField().GetKey())
 				require.Equal(t, "CLIENT_SECRET", fields[3].GetFormField().GetValue().GetEnvironmentVariable())
+				require.Equal(t, "{bot_token}", fields[4].GetPath().GetSegment())
+				require.Equal(t, "BOT_TOKEN", fields[4].GetPath().GetValue().GetEnvironmentVariable())
 			},
 		},
 	}
@@ -749,12 +752,12 @@ func TestExpandHTTPFieldsRequiresExactlyOneTarget(t *testing.T) {
 	_, err := buildNativeUserV3Credentials("http", map[string]any{
 		"field": []any{nil},
 	})
-	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path or form_field")
+	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path, form_field or path")
 
 	_, err = buildNativeUserV3Credentials("http", map[string]any{
 		"field": []any{map[string]any{}},
 	})
-	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path or form_field")
+	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path, form_field or path")
 
 	_, err = buildNativeUserV3Credentials("http", map[string]any{
 		"field": []any{map[string]any{
@@ -762,7 +765,7 @@ func TestExpandHTTPFieldsRequiresExactlyOneTarget(t *testing.T) {
 			"form_field": []any{map[string]any{"key": "client_secret", "value": literalSecret("b")}},
 		}},
 	})
-	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path or form_field")
+	require.ErrorContains(t, err, "set exactly one of header, query_param, json_path, form_field or path")
 }
 
 func TestFlattenHTTPFieldsPreservesRedactedLiteralAndHasNoDrift(t *testing.T) {
