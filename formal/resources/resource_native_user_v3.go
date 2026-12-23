@@ -336,6 +336,7 @@ func httpCredentialFieldSchema() map[string]*schema.Schema {
 		"path": httpPathTargetBlock(
 			"Replace URL path segments that exactly match `segment`. Audit logs keep the client's original URL.",
 			"The exact URL path segment to replace, for example `{bot_token}`.",
+			"Request paths that must match exactly for `value` to be injected, such as `/{bot_token}/sendMessage`. Each route starts with `/` and contains `segment` exactly once as a whole path segment.",
 			"The replacement value to write for matching path segments.",
 		),
 	}
@@ -356,7 +357,7 @@ func httpCredentialTargetBlock(description, keyDescription, valueDescription str
 	}
 }
 
-func httpPathTargetBlock(description, segmentDescription, valueDescription string) *schema.Schema {
+func httpPathTargetBlock(description, segmentDescription, routesDescription, valueDescription string) *schema.Schema {
 	return &schema.Schema{
 		Description: description + " Set exactly one of `header`, `query_param`, `json_path`, `form_field`, or `path`.",
 		Type:        schema.TypeList,
@@ -365,7 +366,14 @@ func httpPathTargetBlock(description, segmentDescription, valueDescription strin
 		Elem: &schema.Resource{
 			Schema: map[string]*schema.Schema{
 				"segment": requiredString(segmentDescription),
-				"value":   secretBlock(valueDescription),
+				"routes": {
+					Description: routesDescription,
+					Type:        schema.TypeList,
+					Required:    true,
+					MinItems:    1,
+					Elem:        &schema.Schema{Type: schema.TypeString},
+				},
+				"value": secretBlock(valueDescription),
 			},
 		},
 	}

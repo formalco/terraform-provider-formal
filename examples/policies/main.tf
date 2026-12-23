@@ -74,7 +74,7 @@ default session := { "action": "block", "type": "block_with_formal_message" }
 session := { "action": "allow", "reason": "the policy is blocking request" } if {
 	input.db_name == "main"
 	"USAnalyst" in input.user.groups
-	input.datastore.technology == "postgres"
+	input.resource.technology == "postgres"
 }
 EOF
 }

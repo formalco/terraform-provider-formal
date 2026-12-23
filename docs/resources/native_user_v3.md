@@ -114,8 +114,8 @@ resource "formal_native_user_v3" "bearer_token" {
   }
 }
 
-# HTTP multi-field and request body injection. Body targets (json_path and
-# form_field) overwrite only values the client already sent.
+# HTTP multi-field, request body, and path injection. Body targets overwrite
+# only values the client already sent.
 resource "formal_native_user_v3" "http_body" {
   resource_id = formal_resource.api.id
   label       = "oauth-client"
@@ -135,6 +135,16 @@ resource "formal_native_user_v3" "http_body" {
         key = "$.auth.client_secret"
         value {
           environment_variable = "OAUTH_CLIENT_SECRET"
+        }
+      }
+    }
+
+    field {
+      path {
+        segment = "{bot_token}"
+        routes  = ["/{bot_token}/sendMessage", "/{bot_token}/getUpdates"]
+        value {
+          environment_variable = "BOT_TOKEN"
         }
       }
     }
@@ -653,6 +663,7 @@ Required:
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
+- `routes` (List of String) Request paths that must match exactly for `value` to be injected, such as `/{bot_token}/sendMessage`. Each route starts with `/` and contains `segment` exactly once as a whole path segment.
 - `segment` (String) The exact URL path segment to replace, for example `{bot_token}`.
 - `value` (Block List, Min: 1, Max: 1) The replacement value to write for matching path segments. Set exactly one of `literal`, `literal_wo`, `environment_variable` or `secret_manager`. (see [below for nested schema](#nestedblock--http--field--path--value))
 

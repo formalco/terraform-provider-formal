@@ -246,7 +246,11 @@ func TestBuildNativeUserV3CredentialsCoversEveryVariant(t *testing.T) {
 					map[string]any{"query_param": []any{map[string]any{"key": "api_key", "value": environmentSecret("API_KEY")}}},
 					map[string]any{"json_path": []any{map[string]any{"key": "$.auth.client_secret", "value": literalSecret("json")}}},
 					map[string]any{"form_field": []any{map[string]any{"key": "client_secret", "value": environmentSecret("CLIENT_SECRET")}}},
-					map[string]any{"path": []any{map[string]any{"segment": "{bot_token}", "value": environmentSecret("BOT_TOKEN")}}},
+					map[string]any{"path": []any{map[string]any{
+						"segment": "{bot_token}",
+						"routes":  []any{"/{bot_token}/sendMessage", "/{bot_token}/getUpdates"},
+						"value":   environmentSecret("BOT_TOKEN"),
+					}}},
 				},
 			},
 			assert: func(t *testing.T, credentials *corev1.NativeUserV3Credentials) {
@@ -261,6 +265,7 @@ func TestBuildNativeUserV3CredentialsCoversEveryVariant(t *testing.T) {
 				require.Equal(t, "client_secret", fields[3].GetFormField().GetKey())
 				require.Equal(t, "CLIENT_SECRET", fields[3].GetFormField().GetValue().GetEnvironmentVariable())
 				require.Equal(t, "{bot_token}", fields[4].GetPath().GetSegment())
+				require.Equal(t, []string{"/{bot_token}/sendMessage", "/{bot_token}/getUpdates"}, fields[4].GetPath().GetRoutes())
 				require.Equal(t, "BOT_TOKEN", fields[4].GetPath().GetValue().GetEnvironmentVariable())
 			},
 		},
@@ -783,6 +788,11 @@ func TestFlattenHTTPFieldsPreservesRedactedLiteralAndHasNoDrift(t *testing.T) {
 					"key":   "$.auth.client_secret",
 					"value": []any{map[string]any{"environment_variable": "OAUTH_CLIENT_SECRET"}},
 				}}},
+				map[string]any{"path": []any{map[string]any{
+					"segment": "{bot_token}",
+					"routes":  []any{"/{bot_token}/sendMessage", "/{bot_token}/getUpdates"},
+					"value":   []any{map[string]any{"environment_variable": "BOT_TOKEN"}},
+				}}},
 			},
 		}},
 	}
@@ -800,6 +810,7 @@ func TestFlattenHTTPFieldsPreservesRedactedLiteralAndHasNoDrift(t *testing.T) {
 
 	require.NoError(t, flattenNativeUserV3Credentials(d, redacted))
 	require.Equal(t, "s3cret", d.Get("http.0.field.0.form_field.0.value.0.literal"))
+	require.Equal(t, []any{"/{bot_token}/sendMessage", "/{bot_token}/getUpdates"}, d.Get("http.0.field.2.path.0.routes"))
 
 	diff, err := resource.SimpleDiff(t.Context(), d.State(), terraform.NewResourceConfigRaw(config), nil)
 	require.NoError(t, err)

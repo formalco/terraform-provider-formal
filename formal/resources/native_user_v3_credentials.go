@@ -696,6 +696,7 @@ func expandHTTPFields(block map[string]any) ([]*corev1.HTTPCredentialFieldV3, er
 				Target: &corev1.HTTPCredentialFieldV3_Path{
 					Path: &corev1.HTTPPathFieldV3{
 						Segment: blockString(pathField, "segment"),
+						Routes:  blockStringList(pathField, "routes"),
 						Value:   value,
 					},
 				},
@@ -738,6 +739,7 @@ func flattenHTTPFields(priorSecret priorSecretLookup, fields []*corev1.HTTPCrede
 		case *corev1.HTTPCredentialFieldV3_Path:
 			item["path"] = []any{map[string]any{
 				"segment": target.Path.GetSegment(),
+				"routes":  target.Path.GetRoutes(),
 				"value":   flattenSecretValue(priorSecret, fmt.Sprintf("http.0.field.%d.path.0.value", i), target.Path.GetValue()),
 			}}
 		}

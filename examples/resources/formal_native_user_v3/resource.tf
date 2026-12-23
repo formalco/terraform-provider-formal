@@ -99,8 +99,8 @@ resource "formal_native_user_v3" "bearer_token" {
   }
 }
 
-# HTTP multi-field and request body injection. Body targets (json_path and
-# form_field) overwrite only values the client already sent.
+# HTTP multi-field, request body, and path injection. Body targets overwrite
+# only values the client already sent.
 resource "formal_native_user_v3" "http_body" {
   resource_id = formal_resource.api.id
   label       = "oauth-client"
@@ -120,6 +120,16 @@ resource "formal_native_user_v3" "http_body" {
         key = "$.auth.client_secret"
         value {
           environment_variable = "OAUTH_CLIENT_SECRET"
+        }
+      }
+    }
+
+    field {
+      path {
+        segment = "{bot_token}"
+        routes  = ["/{bot_token}/sendMessage", "/{bot_token}/getUpdates"]
+        value {
+          environment_variable = "BOT_TOKEN"
         }
       }
     }
